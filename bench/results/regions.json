@@ -1,0 +1,12 @@
+{
+  "benchmark": "knox-region-scaling",
+  "regions": 64,
+  "bodies_per_region": 150,
+  "rows": [
+    {"threads": 1, "mspt_mean_ms": 13.285, "mspt_p99_ms": 19.879, "barrier_mean_ms": 0.018, "speedup": 1.00, "final_entities": 9689, "final_hash": "0x69803bce931c4de5"},
+    {"threads": 2, "mspt_mean_ms": 7.804, "mspt_p99_ms": 12.886, "barrier_mean_ms": 0.023, "speedup": 1.70, "final_entities": 9689, "final_hash": "0x69803bce931c4de5"},
+    {"threads": 4, "mspt_mean_ms": 5.265, "mspt_p99_ms": 13.962, "barrier_mean_ms": 0.025, "speedup": 2.52, "final_entities": 9689, "final_hash": "0x69803bce931c4de5"},
+    {"threads": 8, "mspt_mean_ms": 4.000, "mspt_p99_ms": 10.257, "barrier_mean_ms": 0.020, "speedup": 3.32, "final_entities": 9689, "final_hash": "0x69803bce931c4de5"},
+    {"threads": 12, "mspt_mean_ms": 4.536, "mspt_p99_ms": 20.659, "barrier_mean_ms": 0.024, "speedup": 2.93, "final_entities": 9689, "final_hash": "0x69803bce931c4de5"}
+  ]
+}

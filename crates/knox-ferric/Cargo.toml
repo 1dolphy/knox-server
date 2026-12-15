@@ -1,0 +1,19 @@
+[package]
+name = "knox-ferric"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Native ferric JVM agent mod bridging Knox Server directly into Project Zomboid 42.22.2 GameServer."
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+knox-world = { path = "../knox-world" }
+knox-horde = { path = "../knox-horde" }
+knox-sim = { path = "../knox-sim" }

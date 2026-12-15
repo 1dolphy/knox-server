@@ -1,0 +1,13 @@
+[package]
+name = "knox-region"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Regionised ticking for Knox Server's Rust simulation: sections, regions that merge and split, a deterministic parallel tick. Clean-room from Folia's public prose docs."
+
+[lints]
+workspace = true
+
+[dependencies]

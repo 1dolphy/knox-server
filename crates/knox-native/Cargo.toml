@@ -1,0 +1,18 @@
+[package]
+name = "knox-native"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Clean-room, zero-JVM Project Zomboid 42.22.2 native Rust server powered by knox-sim, knox-horde, knox-world, knox-rig bit-exact codecs, and RakNet 4."
+
+[lints]
+workspace = true
+
+[dependencies]
+knox-world = { path = "../knox-world" }
+knox-horde = { path = "../knox-horde" }
+knox-sim = { path = "../knox-sim" }
+knox-rig = { path = "../knox-rig" }
+knox_loadclient = { path = "../knox-loadclient" }

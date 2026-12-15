@@ -1,0 +1,16 @@
+[package]
+name = "knox-save"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Zero-stall double-buffered background snapshotter and bit-exact SHA-256/CRC32 world save codec."
+
+[lints]
+workspace = true
+
+[dependencies]
+knox-world = { path = "../knox-world" }
+knox-horde = { path = "../knox-horde" }
+knox-sim = { path = "../knox-sim" }

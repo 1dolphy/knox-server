@@ -1,0 +1,13 @@
+{
+  "version": "42.22.2",
+  "chunks_per_width": 8,
+  "server_los_pd_size_squares": 96,
+  "loaded_areas_max": 64,
+  "zombie_packet_size_bytes": 56,
+  "packet_type_count": 303,
+  "iso_flag_count": 114,
+  "walk_type_count": 13,
+  "zombie_state_count": 41,
+  "zombie_flag_count": 14,
+  "body_part_count": 18
+}

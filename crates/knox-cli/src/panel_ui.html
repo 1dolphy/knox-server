@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Knox Server — Mission Control</title>
+<style>
+  :root {
+    --bg: #090d12;
+    --bg2: #0f151d;
+    --card: #131b26;
+    --card2: #182230;
+    --border: #233044;
+    --text: #e6edf5;
+    --muted: #8a9bb0;
+    --green: #10b981;
+    --green-dim: rgba(16, 185, 129, 0.14);
+    --amber: #f59e0b;
+    --amber-dim: rgba(245, 158, 11, 0.14);
+    --red: #ef4444;
+    --red-dim: rgba(239, 68, 68, 0.14);
+    --cyan: #38bdf8;
+    --cyan-dim: rgba(56, 189, 248, 0.14);
+    --purple: #a78bfa;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 600px at 15% -10%, rgba(16,185,129,0.08), transparent 60%),
+                radial-gradient(900px 500px at 90% -15%, rgba(56,189,248,0.08), transparent 60%),
+                var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1520px; margin: 0 auto; padding: 16px 20px 36px; }
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px;
+    background: linear-gradient(180deg, rgba(24,34,48,0.92), rgba(15,21,29,0.94));
+    margin-bottom: 14px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .orb {
+    width: 12px; height: 12px; border-radius: 50%; background: var(--green);
+    box-shadow: 0 0 12px var(--green); flex-shrink: 0;
+  }
+  .orb.warn { background: var(--amber); box-shadow: 0 0 12px var(--amber); }
+  .orb.bad { background: var(--red); box-shadow: 0 0 12px var(--red); }
+  .title { font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
+  .sub { font-size: 11px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px;
+    border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
+    border: 1px solid var(--border); background: var(--bg2); color: var(--muted);
+  }
+  .pill.green { color: var(--green); border-color: rgba(16,185,129,0.35); background: var(--green-dim); }
+  .pill.cyan { color: var(--cyan); border-color: rgba(56,189,248,0.35); background: var(--cyan-dim); }
+  .pill.amber { color: var(--amber); border-color: rgba(245,158,11,0.35); background: var(--amber-dim); }
+  .pill.red { color: var(--red); border-color: rgba(239,68,68,0.35); background: var(--red-dim); }
+  .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button, .btn {
+    background: var(--card2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.12s ease; text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
+  }
+  button:hover, .btn:hover { border-color: var(--cyan); color: #fff; background: #1e2c3e; }
+  button.primary { background: rgba(16,185,129,0.18); border-color: rgba(16,185,129,0.5); color: #6ee7b7; }
+  button.primary:hover { background: rgba(16,185,129,0.3); color: #fff; }
+  button.warn { background: var(--amber-dim); border-color: rgba(245,158,11,0.45); color: #fcd34d; }
+  input, select {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 12px; font-family: var(--mono);
+  }
+  input:focus, select:focus { outline: none; border-color: var(--cyan); }
+
+  .kpis {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px;
+  }
+  @media (max-width: 1120px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 13px 15px; position: relative; overflow: hidden;
+  }
+  .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+  .kpi-val { font-family: var(--mono); font-size: 24px; font-weight: 700; margin-top: 4px; color: #fff; }
+  .kpi-meta { font-size: 11px; color: var(--muted); margin-top: 4px; font-family: var(--mono); }
+
+  .main-grid {
+    display: grid; grid-template-columns: 1.05fr 1fr; gap: 14px; margin-bottom: 14px;
+  }
+  @media (max-width: 1080px) { .main-grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .card-hd {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .card-title { font-size: 13px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: #cbd5e1; }
+  canvas { width: 100%; border-radius: 8px; background: var(--bg); border: 1px solid #1b2535; display: block; }
+  #tickCanvas { height: 220px; }
+  #mapCanvas { height: 340px; cursor: grab; }
+  #mapCanvas:active { cursor: grabbing; }
+
+  .savings-grid {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px;
+  }
+  @media (max-width: 1200px) { .savings-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 720px) { .savings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .saving {
+    background: linear-gradient(180deg, rgba(24,34,48,0.85), rgba(16,22,31,0.9));
+    border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px;
+  }
+  .saving-hd { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .saving-name { font-size: 11px; font-weight: 700; color: #cbd5e1; letter-spacing: 0.03em; }
+  .saving-num { font-family: var(--mono); font-size: 17px; font-weight: 700; color: var(--green); }
+  .saving-sub { font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-wrap: wrap; }
+  .tab {
+    background: transparent; border: 1px solid transparent; color: var(--muted);
+    padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 600;
+  }
+  .tab.active { background: var(--card2); border-color: var(--border); color: #fff; }
+  .pane { display: none; }
+  .pane.active { display: block; }
+
+  .logbox {
+    background: #070a0e; border: 1px solid #1b2535; border-radius: 8px;
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: #b9c7d9;
+    height: 260px; overflow-y: auto; padding: 10px 12px; white-space: pre-wrap; word-break: break-word;
+  }
+  .cmdbar { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .cmdbar input { flex: 1; min-width: 220px; }
+
+  table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #1b2535; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; font-family: var(--sans); }
+  tr:hover td { background: rgba(56,189,248,0.05); }
+
+  .node-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .node-chip {
+    background: var(--bg2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 5px 10px; font-family: var(--mono); font-size: 11.5px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .node-chip.sel { border-color: var(--cyan); background: rgba(56,189,248,0.1); color: #fff; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+  .dot.stale { background: var(--amber); }
+  .dot.down { background: var(--red); }
+
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; padding: 10px 14px; border-radius: 10px;
+    background: #162231; border: 1px solid var(--cyan); color: #fff; font-size: 12px;
+    font-weight: 600; box-shadow: 0 10px 28px rgba(0,0,0,0.45); display: none; z-index: 50;
+  }
+  .map-tip {
+    position: fixed; pointer-events: none; background: rgba(11,15,20,0.94);
+    border: 1px solid var(--cyan); border-radius: 8px; padding: 6px 9px;
+    font-family: var(--mono); font-size: 11px; color: #fff; display: none; z-index: 40;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div id="healthOrb" class="orb"></div>
+      <div>
+        <div class="title" id="srvTitle">Knox Server — Mission Control</div>
+        <div class="sub">
+          <span class="pill green">100% SERVER-SIDE · ZERO CLIENT MODS</span>
+          <span class="pill cyan" id="modeBadge">SINGLE NODE</span>
+          <span class="pill" id="uptimeBadge">uptime 0s</span>
+          <span class="pill" id="pollBadge">live 1 Hz</span>
+        </div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="primary" onclick="quickCmd('save')">Save World</button>
+      <button class="primary" onclick="triggerBackup()">Hot Backup</button>
+      <button onclick="broadcastPrompt()">Broadcast</button>
+      <a class="btn" href="/metrics" target="_blank">Prometheus /metrics</a>
+      <a class="btn" href="/api/state" target="_blank">JSON API</a>
+      <button id="tokenBtn" onclick="setTokenPrompt()">Admin Token</button>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Live Server TPS</div>
+      <div class="kpi-val" id="kpiTps">--</div>
+      <div class="kpi-meta" id="kpiTpsMeta">target -- Hz · waiting for telemetry</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Tick Latency (p50 / p99)</div>
+      <div class="kpi-val" id="kpiTick">--</div>
+      <div class="kpi-meta" id="kpiTickMeta">max -- ms · late 0</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Players Online</div>
+      <div class="kpi-val" id="kpiPlayers">0 / 500</div>
+      <div class="kpi-meta" id="kpiPlayersMeta">admission queue: 0 waiting</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Ferric Patch Shield</div>
+      <div class="kpi-val" id="kpiPatches">--</div>
+      <div class="kpi-meta" id="kpiPatchesMeta">0 refusals · verified live</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Chunk Cache Savings</div>
+      <div class="kpi-val" id="kpiSaved">0 MB</div>
+      <div class="kpi-meta" id="kpiSavedMeta">0 hits · 0% hit rate</div>
+    </div>
+  </div>
+
+  <div class="savings-grid">
+    <div class="saving">
+      <div class="saving-hd"><span class="saving-name">Wall 0n · ChunkCache</span><span class="pill green" id="stChunk">ON</span></div>
+      <div class="saving-num" id="valChunk">0 hits</div>
+      <div class="saving-sub" id="subChunk">same-tick dedup</div>
+    </div>
+    <div class="saving">
+      <div class="saving-hd"><span class="saving-name">Wall 0m · LosIndex</span><span class="pill green" id="stLos">O(1)</span></div>
+      <div class="saving-num" id="valLos">0 calls</div>
+      <div class="saving-sub" id="subLos">0% O(1) hit rate</div>
+    </div>
+    <div class="saving">
+      <div class="saving-hd"><span class="saving-name">Wall 0l · NetZombie</span><span class="pill green" id="stNetZ">O(1)</span></div>
+      <div class="saving-num" id="valNetZ">0 hits</div>
+      <div class="saving-sub" id="subNetZ">404 ns -&gt; 8 ns</div>
+    </div>
+    <div class="saving">
+      <div class="saving-hd"><span class="saving-name">Wall 0g/0h · Pools</span><span class="pill green" id="stPool">ON</span></div>
+      <div class="saving-num" id="valPool">0 reused</div>
+      <div class="saving-sub" id="subPool">0 indexed removals</div>
+    </div>
+    <div class="saving">
+      <div class="saving-hd"><span class="saving-name">Admission Pacer</span><span class="pill cyan" id="stAdmit">16..32</span></div>
+      <div class="saving-num" id="valAdmit">0 admitted</div>
+      <div class="saving-sub" id="subAdmit">0 queued · 0 ms avg</div>
+    </div>
+    <div class="saving">
+      <div class="saving-hd"><span class="saving-name">ID Guard &amp; SaveWake</span><span class="pill green" id="stGuard">ON</span></div>
+      <div class="saving-num" id="valGuard">0 saved</div>
+      <div class="saving-sub" id="subGuard">0 wakes · 0 collisions</div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <div class="card">
+      <div class="card-hd">
+        <span class="card-title">Live 60-Second Tick Performance</span>
+        <div class="node-chips" id="nodeChips"></div>
+      </div>
+      <canvas id="tickCanvas" width="720" height="220"></canvas>
+      <div class="card-hd" style="margin-top:2px;">
+        <span class="pill" id="budgetNote">Budget: 100.0 ms (10 Hz)</span>
+        <span class="pill" id="frontdoorSummary">Frontdoor: standalone</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd">
+        <span class="card-title">Live Kentucky Map &amp; Region Topology</span>
+        <div class="actions">
+          <button onclick="focusMap(9600,7200,1)">All KY</button>
+          <button onclick="focusMap(12700,2200,3.2)">Louisville</button>
+          <button onclick="focusMap(11900,6900,3.0)">West Point</button>
+          <button onclick="focusMap(10650,9900,3.0)">Muldraugh</button>
+          <button onclick="focusMap(6400,5350,3.0)">Riverside</button>
+        </div>
+      </div>
+      <canvas id="mapCanvas" width="720" height="340"></canvas>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <button class="tab active" onclick="openTab('console', this)">Live Console &amp; Log</button>
+      <button class="tab" onclick="openTab('players', this)">Online Players (<span id="tabPlayerCount">0</span>)</button>
+      <button class="tab" onclick="openTab('backups', this)">Hot SQLite Backups (<span id="tabBackupCount">0</span>)</button>
+      <button class="tab" onclick="openTab('slow', this)">Slow Ticks &amp; Patch Audit</button>
+    </div>
+
+    <div id="pane-console" class="pane active">
+      <div class="logbox" id="logBox">Connecting to Knox Mission Control...</div>
+      <div class="cmdbar">
+        <select id="cmdNode"></select>
+        <input id="cmdInput" placeholder="Send PZ server console command (e.g. players, save, servermsg &quot;Hello!&quot;, chopper)..." onkeydown="if(event.key==='Enter')sendConsoleCmd()" />
+        <button class="primary" onclick="sendConsoleCmd()">Send Command</button>
+        <button onclick="quickCmd('players')">players</button>
+        <button onclick="quickCmd('save')">save</button>
+      </div>
+    </div>
+
+    <div id="pane-players" class="pane">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+        <input id="playerFilter" placeholder="Filter players by name or region..." oninput="renderPlayers()" style="min-width:260px;" />
+        <span class="pill" id="playerSummary">0 players online</span>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Username</th><th>ID</th><th>Region</th><th>Position (X, Y, Z)</th><th>Nearest Town</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="playersTbody"><tr><td colspan="6" style="color:var(--muted)">No players online</td></tr></tbody>
+      </table>
+    </div>
+
+    <div id="pane-backups" class="pane">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+        <span style="color:var(--muted)">SQLite Online Backup API (WAL-safe zero-downtime snapshots of players.db, vehicles.db &amp; world metadata)</span>
+        <button class="primary" onclick="triggerBackup()">Create Hot Backup Now</button>
+      </div>
+      <table>
+        <thead><tr><th>Archive</th><th>Size</th><th>Created</th></tr></thead>
+        <tbody id="backupsTbody"><tr><td colspan="3" style="color:var(--muted)">No backups yet — click "Create Hot Backup Now"</td></tr></tbody>
+      </table>
+    </div>
+
+    <div id="pane-slow" class="pane">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        <div>
+          <div class="card-title" style="margin-bottom:8px;">Recent Slow Ticks</div>
+          <table>
+            <thead><tr><th>Node</th><th>Tick</th><th>Update ms</th><th>Period ms</th><th>Players</th></tr></thead>
+            <tbody id="slowTbody"><tr><td colspan="5" style="color:var(--muted)">No slow ticks recorded — butter smooth!</td></tr></tbody>
+          </table>
+        </div>
+        <div>
+          <div class="card-title" style="margin-bottom:8px;">Live Ferric Patch Audit</div>
+          <div class="logbox" id="ferricBox" style="height:220px;">Waiting for ferric.log...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+<div id="mapTip" class="map-tip"></div>
+
+<script>
+const TOWNS = [
+  { name: "Louisville", x: 12700, y: 1950, major: true },
+  { name: "Valley Station", x: 13200, y: 5200 },
+  { name: "West Point", x: 11900, y: 6900, major: true },
+  { name: "Muldraugh", x: 10650, y: 9900, major: true },
+  { name: "Dixie", x: 11550, y: 8800 },
+  { name: "March Ridge", x: 10050, y: 12750 },
+  { name: "Rosewood", x: 8150, y: 11650, major: true },
+  { name: "Riverside", x: 6400, y: 5350, major: true },
+  { name: "Doe Valley", x: 7250, y: 8350 },
+  { name: "Brandenburg", x: 2450, y: 6100 },
+  { name: "Ekron", x: 500, y: 9800 },
+  { name: "Irvington", x: 2550, y: 14100 }
+];
+
+let state = null;
+let selectedNode = null;
+let authToken = localStorage.getItem("knox_panel_token") || new URLSearchParams(location.search).get("token") || "";
+if (authToken) localStorage.setItem("knox_panel_token", authToken);
+
+let mapView = { cx: 9600, cy: 7400, zoom: 1.0 };
+let dragging = false, dragLast = null;
+
+function toast(msg, isErr) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.style.borderColor = isErr ? "var(--red)" : "var(--green)";
+  t.style.display = "block";
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(() => t.style.display = "none", 3200);
+}
+
+function fmtNum(n) {
+  n = Number(n || 0);
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+  return String(Math.round(n));
+}
+
+function fmtBytes(b) {
+  b = Number(b || 0);
+  if (b >= 1e9) return (b / 1e9).toFixed(2) + " GB";
+  if (b >= 1e6) return (b / 1e6).toFixed(2) + " MB";
+  if (b >= 1e3) return (b / 1e3).toFixed(1) + " KB";
+  return b + " B";
+}
+
+function fmtUptime(s) {
+  s = Number(s || 0);
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m ${sec}s`;
+  if (m > 0) return `${m}m ${sec}s`;
+  return `${sec}s`;
+}
+
+function nearestTown(x, y) {
+  let best = TOWNS[0], bd = Infinity;
+  for (const t of TOWNS) {
+    const d = Math.hypot(x - t.x, y - t.y);
+    if (d < bd) { bd = d; best = t; }
+  }
+  return `${best.name} (${Math.round(bd)}m)`;
+}
+
+function openTab(id, el) {
+  document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".pane").forEach(p => p.classList.remove("active"));
+  el.classList.add("active");
+  document.getElementById("pane-" + id).classList.add("active");
+}
+
+function setTokenPrompt() {
+  const v = prompt("Enter Knox Panel Admin Token (printed at startup):", authToken);
+  if (v !== null) {
+    authToken = v.trim();
+    localStorage.setItem("knox_panel_token", authToken);
+    toast(authToken ? "Admin token saved" : "Admin token cleared");
+  }
+}
+
+async function apiPost(path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (authToken) headers["X-Knox-Token"] = authToken;
+  const r = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+  const txt = await r.text();
+  if (!r.ok) {
+    if (r.status === 401) toast("Unauthorized — click 'Admin Token' and enter token", true);
+    else toast("Error: " + txt, true);
+    throw new Error(txt);
+  }
+  return txt;
+}
+
+async function sendConsoleCmd() {
+  const input = document.getElementById("cmdInput");
+  const cmd = input.value.trim();
+  const node = document.getElementById("cmdNode").value || selectedNode || "primary";
+  if (!cmd) return;
+  try {
+    await apiPost("/api/console", { node, command: cmd });
+    toast(`Sent to ${node}: ${cmd}`);
+    input.value = "";
+    setTimeout(poll, 400);
+  } catch (_) {}
+}
+
+async function quickCmd(cmd) {
+  const node = document.getElementById("cmdNode").value || selectedNode || "primary";
+  try {
+    await apiPost("/api/console", { node, command: cmd });
+    toast(`Executed '${cmd}' on ${node}`);
+    setTimeout(poll, 400);
+  } catch (_) {}
+}
+
+async function broadcastPrompt() {
+  const msg = prompt("Broadcast server message to all players:");
+  if (!msg || !msg.trim()) return;
+  await quickCmd(`servermsg "${msg.replace(/"/g, "'")}"`);
+}
+
+async function triggerBackup() {
+  toast("Starting hot online SQLite backup...");
+  try {
+    const res = await apiPost("/api/backup", {});
+    toast("Hot backup complete: " + res.slice(0, 90));
+    setTimeout(poll, 500);
+  } catch (_) {}
+}
+
+async function kickPlayer(node, name) {
+  if (!confirm(`Kick ${name} from ${node}?`)) return;
+  await apiPost("/api/console", { node, command: `kickuser "${name.replace(/"/g, "")}"` });
+  toast(`Kicked ${name}`);
+}
+
+async function pinBackend(name) {
+  const idx = prompt(`Pin ${name} to region backend index (0, 1, ...):`);
+  if (idx === null || idx.trim() === "") return;
+  try {
+    const res = await apiPost("/api/cluster/ctl", { command: `set-backend ${name} ${idx.trim()}` });
+    toast(res.trim());
+  } catch (_) {}
+}
+
+function focusMap(x, y, z) {
+  mapView = { cx: x, cy: y, zoom: z };
+  drawMap();
+}
+
+function renderAll() {
+  if (!state) return;
+  const nodes = state.nodes || [];
+  if (!selectedNode && nodes.length) selectedNode = nodes[0].name;
+
+  document.getElementById("srvTitle").textContent = (state.server_name || "Knox Server") + " — Mission Control";
+  document.getElementById("modeBadge").textContent = state.mode === "cluster"
+    ? `MULTI-REGION CLUSTER · ${nodes.length} NODES` : "SINGLE NODE · HIGH-CAPACITY";
+
+  let totalPlayers = 0, totalPatches = 0, totalErrors = 0, maxUptime = 0;
+  let worstP50 = 0, worstP99 = 0, worstMax = 0, totalLate = 0;
+  let minTps = Infinity, targetHz = 10;
+  let ccHits = 0, ccMiss = 0, ccBytes = 0;
+  let losCalls = 0, losHits = 0, nzCalls = 0, nzHits = 0;
+  let hpReuse = 0, entRem = 0, admAdm = 0, admWait = 0, admAvg = 0, admSlots = 16, admMax = 32;
+  let idPrev = 0, swWoken = 0;
+  let liveNodes = 0;
+
+  for (const n of nodes) {
+    totalPatches += n.ferric_patches || 0;
+    totalErrors += n.ferric_errors || 0;
+    const t = n.telemetry;
+    if (t && !n.stale) {
+      liveNodes++;
+      totalPlayers += t.player_count || 0;
+      maxUptime = Math.max(maxUptime, t.uptime_s || 0);
+      targetHz = t.target_hz || 10;
+      minTps = Math.min(minTps, t.actual_tps || 0);
+      worstP50 = Math.max(worstP50, t.tick_p50_ms || 0);
+      worstP99 = Math.max(worstP99, t.tick_p99_ms || 0);
+      worstMax = Math.max(worstMax, t.tick_max_ms || 0);
+      totalLate += t.late_ticks_window || 0;
+      const p = t.patches || {};
+      ccHits += p.chunk_cache_hits || 0;
+      ccMiss += p.chunk_cache_misses || 0;
+      ccBytes += p.chunk_cache_bytes_saved || 0;
+      losCalls += p.los_index_calls || 0;
+      losHits += p.los_index_hits || 0;
+      nzCalls += p.net_zombie_calls || 0;
+      nzHits += p.net_zombie_hits || 0;
+      hpReuse += p.header_pool_reuses || 0;
+      entRem += p.entity_index_removals || 0;
+      admAdm += p.admission_admitted || 0;
+      admWait += p.admission_waiting || 0;
+      admAvg = Math.max(admAvg, p.admission_load_avg_ms || 0);
+      if (p.admission_slots) admSlots = p.admission_slots;
+      if (p.admission_max_slots) admMax = p.admission_max_slots;
+      idPrev += p.id_guard_collisions_prevented || 0;
+      swWoken += p.save_wake_woken || 0;
+    }
+  }
+
+  const orb = document.getElementById("healthOrb");
+  if (liveNodes === 0) orb.className = "orb bad";
+  else if (totalErrors > 0 || minTps < targetHz * 0.8) orb.className = "orb warn";
+  else orb.className = "orb";
+
+  document.getElementById("uptimeBadge").textContent = "uptime " + fmtUptime(maxUptime);
+  document.getElementById("kpiTps").textContent = liveNodes ? `${minTps.toFixed(1)} TPS` : "OFFLINE";
+  document.getElementById("kpiTpsMeta").textContent = `target ${targetHz} Hz · ${liveNodes}/${nodes.length} nodes live`;
+  document.getElementById("kpiTick").textContent = liveNodes ? `${worstP50.toFixed(1)} / ${worstP99.toFixed(1)} ms` : "--";
+  document.getElementById("kpiTickMeta").textContent = `max ${worstMax.toFixed(1)} ms · ${totalLate} late (60s)`;
+
+  const cap = (state.max_players || 500) * Math.max(1, nodes.length);
+  document.getElementById("kpiPlayers").textContent = `${totalPlayers} / ${cap}`;
+  document.getElementById("kpiPlayersMeta").textContent = `admission queue: ${admWait} waiting (${admSlots}..${admMax} slots)`;
+
+  document.getElementById("kpiPatches").textContent = `${totalPatches} active`;
+  document.getElementById("kpiPatchesMeta").textContent = totalErrors === 0 ? "0 refusals · all bytecode patches clean" : `${totalErrors} warnings in ferric.log`;
+
+  const ccTot = ccHits + ccMiss;
+  const ccPct = ccTot ? ((ccHits * 100) / ccTot).toFixed(1) : "0.0";
+  document.getElementById("kpiSaved").textContent = fmtBytes(ccBytes);
+  document.getElementById("kpiSavedMeta").textContent = `${fmtNum(ccHits)} hits · ${ccPct}% hit rate`;
+
+  document.getElementById("valChunk").textContent = `${fmtNum(ccHits)} hits`;
+  document.getElementById("subChunk").textContent = `${fmtBytes(ccBytes)} saved (${ccPct}%)`;
+  document.getElementById("valLos").textContent = `${fmtNum(losCalls)} calls`;
+  document.getElementById("subLos").textContent = `${losCalls ? ((losHits * 100) / losCalls).toFixed(1) : "0.0"}% O(1) hits`;
+  document.getElementById("valNetZ").textContent = `${fmtNum(nzHits)} hits`;
+  document.getElementById("subNetZ").textContent = `${fmtNum(nzCalls)} asks · 404ns -> 8ns`;
+  document.getElementById("valPool").textContent = `${fmtNum(hpReuse)} reused`;
+  document.getElementById("subPool").textContent = `${fmtNum(entRem)} O(1) entity removals`;
+  document.getElementById("stAdmit").textContent = `${admSlots}..${admMax}`;
+  document.getElementById("valAdmit").textContent = `${fmtNum(admAdm)} admitted`;
+  document.getElementById("subAdmit").textContent = `${admWait} waiting · ${admAvg} ms avg`;
+  document.getElementById("valGuard").textContent = `${fmtNum(swWoken)} wakes`;
+  document.getElementById("subGuard").textContent = `${fmtNum(idPrev)} ID collisions prevented`;
+
+  document.getElementById("budgetNote").textContent = `Tick Budget: ${(1000 / targetHz).toFixed(1)} ms (${targetHz} Hz)`;
+  document.getElementById("frontdoorSummary").textContent = state.frontdoor_stats
+    ? "Frontdoor: " + state.frontdoor_stats.slice(0, 96) : "Frontdoor: standalone mode";
+
+  // Node chips + console selector
+  const chips = document.getElementById("nodeChips");
+  const sel = document.getElementById("cmdNode");
+  const prevSel = sel.value || selectedNode;
+  chips.innerHTML = "";
+  sel.innerHTML = "";
+  for (const n of nodes) {
+    const dotCls = !n.telemetry ? "dot down" : n.stale ? "dot stale" : "dot";
+    const tps = n.telemetry ? n.telemetry.actual_tps.toFixed(1) : "down";
+    const pc = n.telemetry ? n.telemetry.player_count : 0;
+    const chip = document.createElement("div");
+    chip.className = "node-chip" + (n.name === selectedNode ? " sel" : "");
+    chip.innerHTML = `<span class="${dotCls}"></span>${n.name} · ${pc}p · ${tps} TPS`;
+    chip.onclick = () => { selectedNode = n.name; renderAll(); };
+    chips.appendChild(chip);
+
+    const opt = document.createElement("option");
+    opt.value = n.name;
+    opt.textContent = n.name;
+    if (n.name === prevSel) opt.selected = true;
+    sel.appendChild(opt);
+  }
+
+  const cur = nodes.find(n => n.name === selectedNode) || nodes[0];
+  if (cur) {
+    const lb = document.getElementById("logBox");
+    const atBottom = lb.scrollHeight - lb.scrollTop - lb.clientHeight < 40;
+    lb.textContent = (cur.log_tail && cur.log_tail.length) ? cur.log_tail.join("\n") : "(waiting for server.log output...)";
+    if (atBottom) lb.scrollTop = lb.scrollHeight;
+    document.getElementById("ferricBox").textContent = (cur.ferric_tail && cur.ferric_tail.length)
+      ? cur.ferric_tail.join("\n") : "(waiting for ferric.log...)";
+  }
+
+  // Slow ticks table
+  const slowRows = [];
+  for (const n of nodes) {
+    if (n.telemetry && n.telemetry.slow_ticks) {
+      for (const s of n.telemetry.slow_ticks) slowRows.push({ node: n.name, ...s });
+    }
+  }
+  slowRows.sort((a, b) => (b.unix_ms || 0) - (a.unix_ms || 0));
+  document.getElementById("slowTbody").innerHTML = slowRows.length
+    ? slowRows.slice(0, 20).map(s => `<tr><td>${s.node}</td><td>#${s.tick}</td><td style="color:var(--amber)">${s.update_ms.toFixed(1)} ms</td><td>${s.period_ms.toFixed(1)} ms</td><td>${s.players}</td></tr>`).join("")
+    : `<tr><td colspan="5" style="color:var(--green)">0 slow ticks — server is holding its target tick rate!</td></tr>`;
+
+  // Backups table
+  const bks = state.backups || [];
+  document.getElementById("tabBackupCount").textContent = bks.length;
+  document.getElementById("backupsTbody").innerHTML = bks.length
+    ? bks.map(b => `<tr><td>${b.name}</td><td>${fmtBytes(b.bytes)}</td><td>${new Date(b.mtime_ms).toLocaleString()}</td></tr>`).join("")
+    : `<tr><td colspan="3" style="color:var(--muted)">No backups yet — click "Create Hot Backup Now"</td></tr>`;
+
+  renderPlayers();
+  drawTickChart(cur);
+  drawMap();
+}
+
+function renderPlayers() {
+  if (!state) return;
+  const q = (document.getElementById("playerFilter").value || "").toLowerCase();
+  const list = [];
+  for (const n of (state.nodes || [])) {
+    if (!n.telemetry || !n.telemetry.players) continue;
+    for (const p of n.telemetry.players) list.push({ node: n.name, ...p });
+  }
+  document.getElementById("tabPlayerCount").textContent = list.length;
+  document.getElementById("playerSummary").textContent = `${list.length} players online`;
+  const filtered = list.filter(p => !q || (p.name || "").toLowerCase().includes(q) || p.node.toLowerCase().includes(q));
+  const isCluster = state.mode === "cluster";
+  document.getElementById("playersTbody").innerHTML = filtered.length
+    ? filtered.map(p => `<tr>
+        <td style="color:#fff;font-weight:700">${escapeHtml(p.name || ("player-" + p.id))}</td>
+        <td>${p.id}</td>
+        <td><span class="pill cyan">${escapeHtml(p.node)}</span></td>
+        <td>${p.x.toFixed(0)}, ${p.y.toFixed(0)}, z=${p.z}</td>
+        <td style="color:var(--muted)">${nearestTown(p.x, p.y)}</td>
+        <td>
+          <button onclick="focusMap(${p.x},${p.y},4.5)">Locate</button>
+          ${isCluster ? `<button onclick="pinBackend('${escapeAttr(p.name)}')">Pin Region</button>` : ""}
+          <button class="warn" onclick="kickPlayer('${escapeAttr(p.node)}','${escapeAttr(p.name)}')">Kick</button>
+        </td>
+      </tr>`).join("")
+    : `<tr><td colspan="6" style="color:var(--muted)">No matching players online</td></tr>`;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+}
+function escapeAttr(s) { return String(s).replace(/['"\\]/g, ""); }
+
+function drawTickChart(node) {
+  const c = document.getElementById("tickCanvas");
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth || 720, h = c.clientHeight || 220;
+  if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const hist = (node && node.telemetry && node.telemetry.history_ms) ? node.telemetry.history_ms : [];
+  const hz = (node && node.telemetry && node.telemetry.target_hz) ? node.telemetry.target_hz : 10;
+  const budget = 1000 / hz;
+  const pad = { l: 44, r: 14, t: 16, b: 24 };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  const maxVal = Math.max(budget * 1.25, ...hist, 20);
+
+  // Horizontal grid
+  ctx.strokeStyle = "#1b2535"; ctx.lineWidth = 1;
+  ctx.font = "10.5px ui-monospace, monospace"; ctx.fillStyle = "#7c8fa6";
+  for (let i = 0; i <= 4; i++) {
+    const val = (maxVal * i) / 4;
+    const y = pad.t + ph - (val / maxVal) * ph;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+    ctx.fillText(val.toFixed(0) + "ms", 4, y + 3);
+  }
+
+  // Budget threshold dashed line
+  const by = pad.t + ph - (budget / maxVal) * ph;
+  ctx.save();
+  ctx.strokeStyle = "rgba(245, 158, 11, 0.7)";
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.moveTo(pad.l, by); ctx.lineTo(w - pad.r, by); ctx.stroke();
+  ctx.fillStyle = "#f59e0b";
+  ctx.fillText(`Budget ${budget.toFixed(0)}ms`, w - pad.r - 86, by - 5);
+  ctx.restore();
+
+  if (hist.length < 2) {
+    ctx.fillStyle = "#8a9bb0";
+    ctx.fillText("Collecting live 1 Hz tick samples...", pad.l + 16, pad.t + ph / 2);
+    return;
+  }
+
+  const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + ph);
+  grad.addColorStop(0, "rgba(16, 185, 129, 0.38)");
+  grad.addColorStop(1, "rgba(16, 185, 129, 0.02)");
+
+  ctx.beginPath();
+  hist.forEach((v, i) => {
+    const x = pad.l + (i / (hist.length - 1)) * pw;
+    const y = pad.t + ph - Math.min(1, v / maxVal) * ph;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.lineTo(pad.l + pw, pad.t + ph);
+  ctx.lineTo(pad.l, pad.t + ph);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  ctx.beginPath();
+  hist.forEach((v, i) => {
+    const x = pad.l + (i / (hist.length - 1)) * pw;
+    const y = pad.t + ph - Math.min(1, v / maxVal) * ph;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = "#10b981";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Highlight any spike over 85% budget
+  hist.forEach((v, i) => {
+    if (v >= budget * 0.85) {
+      const x = pad.l + (i / (hist.length - 1)) * pw;
+      const y = pad.t + ph - Math.min(1, v / maxVal) * ph;
+      ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = v > budget ? "#ef4444" : "#f59e0b";
+      ctx.fill();
+    }
+  });
+}
+
+function worldToScreen(wx, wy, w, h) {
+  const baseScale = Math.min(w / 14500, h / 14500) * mapView.zoom;
+  return [w / 2 + (wx - mapView.cx) * baseScale, h / 2 + (wy - mapView.cy) * baseScale];
+}
+
+function drawMap() {
+  const c = document.getElementById("mapCanvas");
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth || 720, h = c.clientHeight || 340;
+  if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle coordinate grid every 1500 tiles (5 cells)
+  ctx.strokeStyle = "#131c29"; ctx.lineWidth = 1;
+  for (let gx = 0; gx <= 16500; gx += 1500) {
+    const [sx] = worldToScreen(gx, 0, w, h);
+    ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, h); ctx.stroke();
+  }
+  for (let gy = 0; gy <= 15000; gy += 1500) {
+    const [, sy] = worldToScreen(0, gy, w, h);
+    ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(w, sy); ctx.stroke();
+  }
+
+  // Stylized Ohio River contour along the north border of Kentucky
+  const river = [[1500,5200],[4200,5100],[6400,4850],[9200,5300],[11800,6100],[12450,3600],[12800,1200],[14600,900]];
+  ctx.beginPath();
+  river.forEach(([x, y], i) => {
+    const [sx, sy] = worldToScreen(x, y, w, h);
+    if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+  });
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
+  ctx.lineWidth = Math.max(4, 9 * mapView.zoom);
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.stroke();
+
+  // Highway spine (Dixie Hwy / Muldraugh -> West Point -> Louisville)
+  const hwy = [[8150,11650],[10650,9900],[11550,8800],[11900,6900],[12600,4600],[12700,1950]];
+  ctx.beginPath();
+  hwy.forEach(([x, y], i) => {
+    const [sx, sy] = worldToScreen(x, y, w, h);
+    if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+  });
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Cluster region split / 2D grid boundaries
+  if (state && state.mode === "cluster") {
+    ctx.save();
+    ctx.strokeStyle = "rgba(167, 139, 250, 0.72)";
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 5]);
+    const xs = (state.grid_xs && state.grid_xs.length) ? state.grid_xs : (state.split_x ? [state.split_x] : []);
+    const ys = state.grid_ys || [];
+    for (const bx of xs) {
+      const [sx] = worldToScreen(bx, 0, w, h);
+      ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, h); ctx.stroke();
+    }
+    for (const by of ys) {
+      const [, sy] = worldToScreen(0, by, w, h);
+      ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(w, sy); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Towns
+  ctx.font = "11px -apple-system, sans-serif";
+  for (const t of TOWNS) {
+    const [sx, sy] = worldToScreen(t.x, t.y, w, h);
+    if (sx < -60 || sx > w + 60 || sy < -20 || sy > h + 20) continue;
+    ctx.beginPath();
+    ctx.arc(sx, sy, t.major ? 4 : 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = t.major ? "rgba(56,189,248,0.6)" : "rgba(148,163,184,0.4)";
+    ctx.fill();
+    ctx.fillStyle = t.major ? "#cbd5e1" : "#7c8fa6";
+    ctx.fillText(t.name, sx + 6, sy + 3);
+  }
+
+  // Live migrating Mega-Hordes from the background Kentucky knox-horde engine + in-game acoustic sonar ripples
+  if (state) {
+    const nowMs = state.unix_ms || Date.now();
+    for (const n of (state.nodes || [])) {
+      const t = n.telemetry;
+      if (!t) continue;
+      if (t.world_horde && t.world_horde.on && t.world_horde.megas) {
+        for (const m of t.world_horde.megas) {
+          const [sx, sy] = worldToScreen(m.x, m.y, w, h);
+          const r = Math.max(6, Math.min(26, Math.sqrt(m.count) * 0.35 * Math.sqrt(mapView.zoom)));
+          const grad = ctx.createRadialGradient(sx, sy, 1, sx, sy, r);
+          grad.addColorStop(0, "rgba(239, 68, 68, 0.55)");
+          grad.addColorStop(1, "rgba(239, 68, 68, 0.0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(sx, sy, Math.max(3, r * 0.45), 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = "#fca5a5";
+          ctx.font = "10px ui-monospace, monospace";
+          ctx.fillText(fmtNum(m.count), sx + 6, sy - 4);
+        }
+      }
+      if (t.sounds) {
+        for (const s of t.sounds) {
+          const age = Math.max(0, Math.min(1, (nowMs - (s.unix_ms || nowMs)) / 12000));
+          const [sx, sy] = worldToScreen(s.x, s.y, w, h);
+          const r = Math.max(6, Math.min(48, (s.radius || 80) * 0.12 * (0.4 + age) * Math.sqrt(mapView.zoom)));
+          ctx.strokeStyle = `rgba(245, 158, 11, ${(1 - age) * 0.85})`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // Live players
+  window._mapPlayers = [];
+  if (state) {
+    const colors = ["#10b981", "#38bdf8", "#a78bfa", "#f59e0b"];
+    (state.nodes || []).forEach((n, ni) => {
+      if (!n.telemetry || !n.telemetry.players) return;
+      const col = colors[ni % colors.length];
+      for (const p of n.telemetry.players) {
+        const [sx, sy] = worldToScreen(p.x, p.y, w, h);
+        window._mapPlayers.push({ sx, sy, p, node: n.name });
+        ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2);
+        ctx.fillStyle = col + "33"; ctx.fill();
+        ctx.beginPath(); ctx.arc(sx, sy, 3.8, 0, Math.PI * 2);
+        ctx.fillStyle = col; ctx.fill();
+      }
+    });
+  }
+}
+
+const mapEl = document.getElementById("mapCanvas");
+mapEl.addEventListener("mousedown", e => { dragging = true; dragLast = [e.clientX, e.clientY]; });
+window.addEventListener("mouseup", () => { dragging = false; });
+window.addEventListener("mousemove", e => {
+  if (dragging && dragLast) {
+    const dx = e.clientX - dragLast[0], dy = e.clientY - dragLast[1];
+    dragLast = [e.clientX, e.clientY];
+    const scale = Math.min(mapEl.clientWidth / 14500, mapEl.clientHeight / 14500) * mapView.zoom;
+    mapView.cx -= dx / scale;
+    mapView.cy -= dy / scale;
+    drawMap();
+    return;
+  }
+  const rect = mapEl.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const tip = document.getElementById("mapTip");
+  if (mx >= 0 && my >= 0 && mx <= rect.width && my <= rect.height && window._mapPlayers) {
+    const hit = window._mapPlayers.find(m => Math.hypot(m.sx - mx, m.sy - my) < 10);
+    if (hit) {
+      tip.textContent = `${hit.p.name || ("#" + hit.p.id)} · ${hit.node} · (${hit.p.x.toFixed(0)}, ${hit.p.y.toFixed(0)}, z=${hit.p.z})`;
+      tip.style.left = (e.clientX + 12) + "px";
+      tip.style.top = (e.clientY + 12) + "px";
+      tip.style.display = "block";
+      return;
+    }
+  }
+  tip.style.display = "none";
+});
+mapEl.addEventListener("wheel", e => {
+  e.preventDefault();
+  mapView.zoom = Math.max(0.7, Math.min(12, mapView.zoom * (e.deltaY < 0 ? 1.18 : 0.85)));
+  drawMap();
+}, { passive: false });
+
+async function poll() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    state = await r.json();
+    document.getElementById("pollBadge").textContent = "live · " + new Date().toLocaleTimeString();
+    renderAll();
+  } catch (e) {
+    document.getElementById("pollBadge").textContent = "reconnecting...";
+  }
+}
+
+poll();
+setInterval(poll, 1000);
+window.addEventListener("resize", () => { renderAll(); });
+</script>
+</body>
+</html>

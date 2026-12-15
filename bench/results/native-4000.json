@@ -1,0 +1,23 @@
+{
+  "server": "knox-native-zero-jvm",
+  "protocol": "42.22.2",
+  "shards": 12,
+  "hz": 10,
+  "threads": 12,
+  "horde_zombies": 4000000,
+  "zombies_per_tick_cap": 24,
+  "peak_clients_in_world": 4000,
+  "logins": 4000,
+  "chunks_sent": 1393231,
+  "chunk_cache_hits": 1392879,
+  "player_updates": 294178,
+  "zombie_sync_packets": 1601324,
+  "zombie_records_emitted": 38431776,
+  "errors": 0,
+  "tick_p50_ms": 17.113,
+  "tick_p99_ms": 88.265,
+  "tick_max_ms": 132.187,
+  "late_ticks": 3,
+  "measured_ticks": 540,
+  "peak_rss_mib": 843.0
+}

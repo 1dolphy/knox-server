@@ -1,0 +1,11 @@
+[package]
+name = "knox-rig"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Clean-room bit-exact Oracle Rig for Knox Server against Project Zomboid 42.22.2 (zero dependencies, #![forbid(unsafe_code)])."
+
+[lints]
+workspace = true

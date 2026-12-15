@@ -1,0 +1,23 @@
+{
+  "version": "42.22.2",
+  "body_parts": [
+    {"ordinal": 0, "name": "Hand_L"},
+    {"ordinal": 1, "name": "Hand_R"},
+    {"ordinal": 2, "name": "ForeArm_L"},
+    {"ordinal": 3, "name": "ForeArm_R"},
+    {"ordinal": 4, "name": "UpperArm_L"},
+    {"ordinal": 5, "name": "UpperArm_R"},
+    {"ordinal": 6, "name": "Torso_Upper"},
+    {"ordinal": 7, "name": "Torso_Lower"},
+    {"ordinal": 8, "name": "Head"},
+    {"ordinal": 9, "name": "Neck"},
+    {"ordinal": 10, "name": "Groin"},
+    {"ordinal": 11, "name": "UpperLeg_L"},
+    {"ordinal": 12, "name": "UpperLeg_R"},
+    {"ordinal": 13, "name": "LowerLeg_L"},
+    {"ordinal": 14, "name": "LowerLeg_R"},
+    {"ordinal": 15, "name": "Foot_L"},
+    {"ordinal": 16, "name": "Foot_R"},
+    {"ordinal": 17, "name": "MAX"}
+  ]
+}

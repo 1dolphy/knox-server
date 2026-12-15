@@ -1,0 +1,19 @@
+[package]
+name = "knox-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Zero-allocation, deterministic multi-threaded simulation engine uniting 2,000+ players, 100,000+ active zombies, vehicle physics, and knox-horde 4,000,000+ map-wide zombies."
+
+[lints]
+workspace = true
+
+[dependencies]
+knox-world = { path = "../knox-world" }
+knox-horde = { path = "../knox-horde" }
+knox-box3d = { path = "../knox-box3d" }
+
+[dev-dependencies]
+knox-box3d = { path = "../knox-box3d" }

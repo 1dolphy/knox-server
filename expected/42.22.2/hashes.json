@@ -1,0 +1,16 @@
+{
+  "version": "42.22.2",
+  "cases": {
+    "id_alloc/stock_i16_wrap_skip_minus_one": "e7dc939f1e4972346cda6ed7ad0c80648e2b3134b57d7db7192072cd9d959fc9",
+    "pzhash/fnv32_64_bytes": "ea9a3b54e5d8bd900a25530fa02fefcb97fb3e433705cd822510872216209886",
+    "pzhash/fnv32_zombie_auth": "7aa0aff26700fa6f4b5e6af04285238a35cdeca4b114411746a66dc90976c89e",
+    "pzmath/clamp_lerp_wrap": "467b23dc76bec1dc6569624151433c806775a0997eea8d6c03618d4b35e7aa14",
+    "pzmath/fastfloor_sweep": "32200a5a45b01f4d98c4ce1a025b33aeab7c7c7ce765d8a4dd79f6896aafb4de",
+    "relevance/connect_boxes_and_ranges": "565ce63bd345debab8213a0c7b995ed307c6ab5eac4b503afc6c78d28d15a1c2",
+    "short_flags/zombie_flags_256": "b53dd97e5f2a6016556cd668fa0a5052c1a66ad9212cd6ca9ac051bed7a3e7f2",
+    "walk_speed/all_walk_types_and_edges": "984e4846ff3313de6a7b597fb8d454689ccc481bba55c3b9434bf2d752ee337d",
+    "zombie_packet/full_mask_ff": "2d31eac58808a00dd832f1d7a4a4a3bf1b756524b164ba8d01815da0342835d3",
+    "zombie_packet/minimal_mask_0": "4afef3ace45cf9c4c6f0bcf0061417a2849ff82b1140fe0479eb266a193d5df8",
+    "zombie_packet/moving_mask_4f": "28afef1cbf6d8126d38837d7916a0632561018522d9d3cac3a6a0bdc7e75a3b5"
+  }
+}

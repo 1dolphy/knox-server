@@ -1,0 +1,33 @@
+# Build outputs & runtime sandboxes
+target/
+sandbox/
+*.tmp
+*.log
+*.pid
+.DS_Store
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+
+# Compiled binaries, native libraries & proprietary game files (never commit!)
+*.dylib
+*.so
+*.dll
+*.jar
+*.class
+*.knoxhorde
+*.db
+*.db-shm
+*.db-wal
+world.bin
+
+# Local scratch / session handoff notes & local side-project crates
+HANDOFF.md
+HANDOFF-FROM-CLAUDE.md
+NOTES-FROM-THE-KNOX-REBUILD-AGENT.md
+crates/knox-voice/
+views/
+clients/
+licenses/

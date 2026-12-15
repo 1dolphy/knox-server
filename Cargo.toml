@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/knox-world",
+    "crates/knox-horde",
+    "crates/knox-box3d",
+    "crates/knox-sim",
+    "crates/knox-net",
+    "crates/knox-save",
+    "crates/knox-ffi",
+    "crates/knox-ferric",
+    "crates/knox-client",
+    "crates/knox-cli",
+    "crates/knox-region",
+    "crates/knox-frontdoor",
+    "crates/knox-rig",
+    "crates/knox-native",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+license = "MIT"
+
+[workspace.lints.rust]
+warnings = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = 0
+# Catch panics cleanly at C/FFI and JVM hook boundaries.
+panic = "unwind"
+incremental = false
+
+[profile.dev]
+debug = 0
+incremental = false

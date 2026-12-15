@@ -1,0 +1,13 @@
+[package]
+name = "knox-horde"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Map-wide zombie horde simulation (from pz-horde) scaled to 4,096 concurrent players with spatial bucket lookup."
+
+[lints]
+workspace = true
+
+[dependencies]

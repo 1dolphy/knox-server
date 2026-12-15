@@ -1,0 +1,13 @@
+[package]
+name = "knox-world"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "PZ 42.22.2 map compiler, bit-packed multi-storey chunk store, road/bridge nibble router, and exact DDA raycaster."
+
+[lints]
+workspace = true
+
+[dependencies]

@@ -1,0 +1,21 @@
+# Knox Server configuration — preset: mega (500-1,023 players, single node)
+# Enables all 15+ knox-ferric fixes (Walls 0-0n ChunkCache, LosIndex, NetZombieIndex,
+# adaptive Admission queue 16..32, SaveWake, PlayerDBCommit, 1024 connection slots).
+# Vanilla Project Zomboid 42.22.2 clients connect directly — ZERO client mods required.
+
+mode = "single"
+server_name = "Knox Mega Server (500+)"
+port = 27441
+max_players = 500
+conn_cap = 1024
+heap = "16384m"
+tick_hz = 10
+voice = 0
+
+# Built-in Mission Control Web Dashboard, Interactive Kentucky Map, & Prometheus /metrics
+panel_enable = 1
+panel_bind = "127.0.0.1:27480"
+
+# Online SQLite-safe hot backups & optional Discord alert webhook
+backup_keep = 24
+discord_webhook = ""

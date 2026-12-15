@@ -1,0 +1,20 @@
+{
+  "server": "knox-native-zero-jvm",
+  "protocol": "42.22.2",
+  "hz": 10,
+  "threads": 8,
+  "peak_clients_in_world": 500,
+  "logins": 500,
+  "chunks_sent": 179139,
+  "chunk_cache_hits": 178787,
+  "player_updates": 38760,
+  "zombie_sync_packets": 228742,
+  "zombie_records_emitted": 14639488,
+  "errors": 0,
+  "tick_p50_ms": 8.456,
+  "tick_p99_ms": 41.679,
+  "tick_max_ms": 179.903,
+  "late_ticks": 2,
+  "measured_ticks": 533,
+  "peak_rss_mib": 190.5
+}

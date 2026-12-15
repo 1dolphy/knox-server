@@ -1,0 +1,28 @@
+{
+  "benchmark": "live-500-player-pz-42.22.2-ab",
+  "client": "knox-loadclient r18",
+  "clients": 500,
+  "layout": "town",
+  "warmup_ticks": 1800,
+  "measured_ticks": 300,
+  "baseline_jvm_0a_0m": {
+    "world_update_median_ms": 71.827,
+    "world_update_p99_ms": 130.329,
+    "world_update_max_ms": 274.629,
+    "loop_period_p99_ms": 150.473,
+    "late_ticks": 25,
+    "peak_rss_mib": 7898.4
+  },
+  "knox_jvm_0a_0q": {
+    "world_update_median_ms": 59.877,
+    "world_update_p99_ms": 93.207,
+    "world_update_max_ms": 245.968,
+    "loop_period_p99_ms": 106.155,
+    "late_ticks": 3,
+    "peak_rss_mib": 11423.3,
+    "parallel_packer_arena_hits": 33058941,
+    "parallel_packer_zombies_encoded": 4943770,
+    "fast_zombie_ingest_flag_calls": 6249855,
+    "chunk_cache_hits": 14013
+  }
+}

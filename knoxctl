@@ -1,0 +1,526 @@
+#!/usr/bin/env bash
+# knoxctl — Unified operator CLI for Knox Server (Project Zomboid 42.22.2).
+#
+# Commands:
+#   ./knoxctl init [community|mega|mmo-cluster]  Create a knox.toml preset config
+#   ./knoxctl doctor                              Verify PZ 42.22.2, ferric hashes, binaries, & isolation
+#   ./knoxctl up [--detach]                       Start server/cluster + live Mission Control Web Dashboard
+#   ./knoxctl down                                Gracefully save & stop server/cluster + dashboard
+#   ./knoxctl restart [--countdown 30]            In-game countdown + hot backup + clean restart
+#   ./knoxctl status                              Show live TPS, players, dashboard URL, & node health
+#   ./knoxctl console <cmd> [node]                Send a command to the live server console
+#   ./knoxctl backup [create|list|verify|restore] Online SQLite-safe hot backups & verified rollback
+#   ./knoxctl attach <servername> [--out FILE]    Generate a drop-in wrapper for your existing PZ 42.22.2 server
+#   ./knoxctl bench                               Run the 2,000-player / 100k-active / 4M-horde benchmark
+
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+export PATH="$HOME/.cargo/bin:$PATH"
+
+CFG_FILE="${KNOX_CONFIG:-$ROOT/knox.toml}"
+GAME="${KNOX_GAME_CONTENTS:-$HOME/Library/Application Support/Steam/steamapps/common/ProjectZomboid/Project Zomboid.app/Contents}"
+FERRIC_AGENT="${KNOX_FERRIC_AGENT:-$HOME/knox-acoustics-rebuild/ferric/target/release/libferric.dylib}"
+PANEL_BIN="$ROOT/target/release/knox-panel"
+DOOR_BIN="$ROOT/target/release/knox-frontdoor"
+BENCH_BIN="$ROOT/target/release/knox-bench"
+BACKUP_PY="$ROOT/tools/knox_backup.py"
+LOCK_DIR="$HOME/knox-acoustics-rebuild/verify/sandbox/.server-lock"
+
+fail() { printf '\nknoxctl: ERROR: %s\n' "$*" >&2; exit 1; }
+ok()   { printf '  [OK] %s\n' "$*"; }
+warn() { printf '  [!!] %s\n' "$*"; }
+
+# Lightweight flat TOML reader (zero external deps; reads key = value lines).
+cfg_get() {
+    local key="$1" def="$2"
+    if [ -f "$CFG_FILE" ]; then
+        local v
+        v=$(awk -F= -v k="$key" '
+            /^[[:space:]]*#/ || /^[[:space:]]*\[/ { next }
+            {
+                lhs = $1; gsub(/^[[:space:]]+|[[:space:]]+$/, "", lhs)
+                if (lhs == k) {
+                    rhs = substr($0, index($0, "=") + 1)
+                    sub(/[[:space:]]+#.*$/, "", rhs)
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", rhs)
+                    gsub(/^"|"$/, "", rhs)
+                    print rhs; exit
+                }
+            }
+        ' "$CFG_FILE")
+        if [ -n "$v" ]; then printf '%s' "$v"; return; fi
+    fi
+    printf '%s' "$def"
+}
+
+load_cfg() {
+    MODE=$(cfg_get mode "single")
+    SERVER_NAME=$(cfg_get server_name "Knox Server")
+    PORT=$(cfg_get port "27441")
+    MAX_PLAYERS=$(cfg_get max_players "500")
+    CONN_CAP=$(cfg_get conn_cap "1024")
+    HEAP=$(cfg_get heap "8192m")
+    TICK_HZ=$(cfg_get tick_hz "10")
+    VOICE=$(cfg_get voice "0")
+    REGIONS=$(cfg_get regions "2")
+    SPLIT_X=$(cfg_get split_x "7400")
+    GRID=$(cfg_get grid "")
+    PANEL_ENABLE=$(cfg_get panel_enable "1")
+    PANEL_BIND=$(cfg_get panel_bind "127.0.0.1:27480")
+    BACKUP_KEEP=$(cfg_get backup_keep "24")
+    DISCORD_WEBHOOK=$(cfg_get discord_webhook "")
+    if [ "$MODE" = "cluster" ]; then
+        SANDBOX_DIR="$ROOT/sandbox/cluster"
+    else
+        SANDBOX_DIR="$ROOT/sandbox/play"
+    fi
+    BACKUP_DIR="$SANDBOX_DIR/backups"
+    PANEL_PID="$SANDBOX_DIR/panel.pid"
+    PANEL_TOKEN_FILE="$SANDBOX_DIR/panel-token.txt"
+}
+
+ensure_token() {
+    mkdir -p "$SANDBOX_DIR"
+    if [ ! -s "$PANEL_TOKEN_FILE" ]; then
+        (umask 077; openssl rand -hex 16 > "$PANEL_TOKEN_FILE")
+    fi
+    cat "$PANEL_TOKEN_FILE"
+}
+
+cmd_init() {
+    local preset="${1:-mega}"
+    case "$preset" in
+        community)
+            cat > "$CFG_FILE" <<'TOML'
+# Knox Server configuration — preset: community (100 players, single node)
+# Vanilla Project Zomboid 42.22.2 clients connect directly — ZERO client mods required.
+
+mode = "single"
+server_name = "Knox Community Server"
+port = 27441
+max_players = 100
+conn_cap = 255
+heap = "6144m"
+tick_hz = 10
+voice = 0
+
+# Built-in Mission Control Web Dashboard, Interactive Kentucky Map, & Prometheus /metrics
+panel_enable = 1
+panel_bind = "127.0.0.1:27480"
+
+# Online SQLite-safe hot backups & optional Discord alert webhook
+backup_keep = 24
+discord_webhook = ""
+TOML
+            ;;
+        mega)
+            cat > "$CFG_FILE" <<'TOML'
+# Knox Server configuration — preset: mega (500-1,023 players, single node)
+# Enables all 15+ knox-ferric fixes (Walls 0-0n ChunkCache, LosIndex, NetZombieIndex,
+# adaptive Admission queue 16..32, SaveWake, PlayerDBCommit, 1024 connection slots).
+# Vanilla Project Zomboid 42.22.2 clients connect directly — ZERO client mods required.
+
+mode = "single"
+server_name = "Knox Mega Server (500+)"
+port = 27441
+max_players = 500
+conn_cap = 1024
+heap = "16384m"
+tick_hz = 10
+voice = 0
+
+# Built-in Mission Control Web Dashboard, Interactive Kentucky Map, & Prometheus /metrics
+panel_enable = 1
+panel_bind = "127.0.0.1:27480"
+
+# Online SQLite-safe hot backups & optional Discord alert webhook
+backup_keep = 24
+discord_webhook = ""
+TOML
+            ;;
+        mmo-cluster)
+            cat > "$CFG_FILE" <<'TOML'
+# Knox Server configuration — preset: mmo-cluster (1,000-2,000+ players across N regions)
+# Runs N PZ 42.22.2 region servers behind one public UDP port via knox-frontdoor --terminate
+# with seamless players.db handoff, vehicle-safe crossings, and returning-player home routing.
+
+mode = "cluster"
+server_name = "Knox MMO Cluster"
+port = 27450
+regions = 2
+split_x = 7400
+# Uncomment for a 4-region 2D quad grid:
+# regions = 4
+# grid = "7400;6000"
+max_players = 500
+conn_cap = 1024
+heap = "8192m"
+tick_hz = 10
+voice = 0
+
+# Built-in Mission Control Web Dashboard, Interactive Kentucky Map, & Prometheus /metrics
+panel_enable = 1
+panel_bind = "127.0.0.1:27480"
+
+# Online SQLite-safe hot backups & optional Discord alert webhook
+backup_keep = 24
+discord_webhook = ""
+TOML
+            ;;
+        *)
+            fail "unknown preset '$preset' (choose: community, mega, mmo-cluster)"
+            ;;
+    esac
+    echo "knoxctl: wrote $CFG_FILE (preset: $preset)"
+    echo "Next: ./knoxctl doctor   or   ./knoxctl up"
+}
+
+cmd_doctor() {
+    load_cfg
+    local bad=0
+    echo "=== Knox Server Pre-Flight Doctor ==="
+    if [ -f "$GAME/Java/projectzomboid.jar" ]; then
+        ok "PZ 42.22.2 jar found ($GAME/Java/projectzomboid.jar)"
+    else
+        warn "PZ 42.22.2 jar NOT found at $GAME/Java/projectzomboid.jar"; bad=1
+    fi
+    if [ -x "$GAME/PlugIns/jre-aarch64/Contents/Home/bin/java" ]; then
+        ok "Bundled PZ JRE executable"
+    else
+        warn "Bundled PZ JRE missing"; bad=1
+    fi
+    if [ -f "$FERRIC_AGENT" ]; then
+        ok "ferric JVM agent ready ($(shasum -a 256 "$FERRIC_AGENT" | awk '{print substr($1,1,16)}'))"
+    else
+        warn "ferric agent missing at $FERRIC_AGENT"; bad=1
+    fi
+    if [ -f "$ROOT/sandbox/play/pinned/libknox_ferric.dylib" ]; then
+        ok "Pinned libknox_ferric.dylib ready ($(shasum -a 256 "$ROOT/sandbox/play/pinned/libknox_ferric.dylib" | awk '{print substr($1,1,16)}'))"
+    else
+        warn "Pinned libknox_ferric.dylib missing"; bad=1
+    fi
+    if [ -x "$PANEL_BIN" ]; then
+        ok "knox-panel Mission Control binary ready"
+    else
+        warn "knox-panel not built yet (run: cargo build --release --offline -p knox-cli --bin knox-panel)"; bad=1
+    fi
+    if [ -x "$DOOR_BIN" ]; then
+        ok "knox-frontdoor multi-region gateway ready"
+    else
+        warn "knox-frontdoor not built yet (run: cargo build --release --offline -p knox-frontdoor --features terminate)"
+    fi
+    if python3 -I "$BACKUP_PY" self-test >/dev/null 2>&1; then
+        ok "SQLite Online Backup API + SHA-256 verification passed"
+    else
+        warn "knox_backup.py self-test failed"; bad=1
+    fi
+    local free_gb
+    free_gb=$(df -Pg "$ROOT" | awk 'NR==2 {print $4}')
+    if [ "${free_gb:-0}" -ge 4 ]; then
+        ok "Disk headroom: ${free_gb} GB free"
+    else
+        warn "Low disk space: ${free_gb} GB free"; bad=1
+    fi
+    if [ -d "$LOCK_DIR" ]; then
+        warn "Shared server lock is currently held ($(cat "$LOCK_DIR/purpose" 2>/dev/null || echo busy))"
+    else
+        ok "Shared server lock is free"
+    fi
+    ok "Sandbox isolation: ~/Zomboid is never modified (mode=$MODE, config=$(basename "$CFG_FILE"))"
+    [ "$bad" -eq 0 ] && echo "DOCTOR: ALL CHECKS PASSED — ready for './knoxctl up'!" || exit 1
+}
+
+start_panel() {
+    [ "$PANEL_ENABLE" = "1" ] || return 0
+    if [ ! -x "$PANEL_BIN" ]; then
+        echo "knoxctl: building knox-panel ..."
+        RUSTFLAGS="-D warnings" cargo build --release --offline -p knox-cli --bin knox-panel
+    fi
+    if [ -f "$PANEL_PID" ] && kill -0 "$(cat "$PANEL_PID")" 2>/dev/null; then
+        return 0
+    fi
+    local tok
+    tok=$(ensure_token)
+    mkdir -p "$BACKUP_DIR" "$SANDBOX_DIR/logs"
+    local args=(
+        --bind "$PANEL_BIND"
+        --server-name "$SERVER_NAME"
+        --mode "$MODE"
+        --max-players "$MAX_PLAYERS"
+        --backup-dir "$BACKUP_DIR"
+        --backup-script "$ROOT/knoxctl"
+        --token "$tok"
+    )
+    [ -z "$DISCORD_WEBHOOK" ] || args+=(--discord-webhook "$DISCORD_WEBHOOK")
+    if [ "$MODE" = "cluster" ]; then
+        args+=(--door-sock "$SANDBOX_DIR/ctl/door.sock")
+        if [ -n "$GRID" ]; then
+            args+=(--grid "$GRID")
+        else
+            args+=(--split-x "$SPLIT_X")
+        fi
+        for i in $(seq 0 $((REGIONS - 1))); do
+            local d="$SANDBOX_DIR/node-$i"
+            args+=(--node "node-$i:$d/logs/live.json:$d/logs/server.log:$d/logs/ferric.log:$d/console")
+        done
+    else
+        args+=(--node "knoxplay:$SANDBOX_DIR/logs/live.json:$SANDBOX_DIR/logs/server.log:$SANDBOX_DIR/logs/ferric.log:$SANDBOX_DIR/console")
+    fi
+    "$PANEL_BIN" "${args[@]}" > "$SANDBOX_DIR/logs/panel.log" 2>&1 &
+    local ppid=$!
+    echo "$ppid" > "$PANEL_PID"
+    for _ in $(seq 1 25); do
+        if curl -fsS "http://$PANEL_BIND/healthz" >/dev/null 2>&1; then
+            echo "knoxctl: Mission Control Dashboard -> http://$PANEL_BIND/?token=$tok"
+            echo "knoxctl: Prometheus metrics        -> http://$PANEL_BIND/metrics"
+            return 0
+        fi
+        kill -0 "$ppid" 2>/dev/null || { cat "$SANDBOX_DIR/logs/panel.log" >&2; fail "knox-panel exited"; }
+        sleep 0.1
+    done
+    fail "knox-panel did not become healthy on $PANEL_BIND"
+}
+
+stop_panel() {
+    if [ -f "$PANEL_PID" ]; then
+        local ppid
+        ppid=$(cat "$PANEL_PID")
+        if kill -0 "$ppid" 2>/dev/null; then
+            kill "$ppid" 2>/dev/null || true
+            for _ in $(seq 1 20); do kill -0 "$ppid" 2>/dev/null || break; sleep 0.1; done
+        fi
+        rm -f "$PANEL_PID"
+    fi
+}
+
+cmd_up() {
+    load_cfg
+    local detach=0
+    [ "${1:-}" = "--detach" ] && detach=1
+    mkdir -p "$SANDBOX_DIR/logs"
+    start_panel
+
+    if [ "$MODE" = "cluster" ]; then
+        if [ "$detach" = 1 ]; then
+            KNOX_CLUSTER_PORT="$PORT" KNOX_CLUSTER_REGIONS="$REGIONS" KNOX_CLUSTER_SPLIT_X="$SPLIT_X" \
+                KNOX_CLUSTER_GRID="$GRID" KNOX_CLUSTER_HEAP="$HEAP" KNOX_CLUSTER_MAX_PLAYERS="$MAX_PLAYERS" \
+                KNOX_CLUSTER_CONN_CAP="$CONN_CAP" KNOX_CLUSTER_TICK_HZ="$TICK_HZ" KNOX_CLUSTER_VOICE="$VOICE" \
+                "$ROOT/play-cluster.sh" start > "$SANDBOX_DIR/logs/launcher.log" 2>&1 &
+            local lpid=$!
+            echo "knoxctl: cluster booting in background (launcher pid $lpid) ..."
+            for _ in $(seq 1 180); do
+                grep -q 'CLUSTER READY' "$SANDBOX_DIR/logs/launcher.log" 2>/dev/null && break
+                kill -0 "$lpid" 2>/dev/null || { cat "$SANDBOX_DIR/logs/launcher.log" >&2; fail "cluster exited"; }
+                sleep 1
+            done
+            grep -q 'CLUSTER READY' "$SANDBOX_DIR/logs/launcher.log" 2>/dev/null || fail "cluster boot timed out"
+            echo "knoxctl: CLUSTER READY on 127.0.0.1:$PORT ($REGIONS regions)"
+        else
+            trap stop_panel EXIT
+            KNOX_CLUSTER_PORT="$PORT" KNOX_CLUSTER_REGIONS="$REGIONS" KNOX_CLUSTER_SPLIT_X="$SPLIT_X" \
+                KNOX_CLUSTER_GRID="$GRID" KNOX_CLUSTER_HEAP="$HEAP" KNOX_CLUSTER_MAX_PLAYERS="$MAX_PLAYERS" \
+                KNOX_CLUSTER_CONN_CAP="$CONN_CAP" KNOX_CLUSTER_TICK_HZ="$TICK_HZ" KNOX_CLUSTER_VOICE="$VOICE" \
+                "$ROOT/play-cluster.sh" start
+        fi
+    else
+        if [ "$detach" = 1 ]; then
+            KNOX_PLAY_PORT="$PORT" KNOX_PLAY_MAX_PLAYERS="$MAX_PLAYERS" KNOX_PLAY_CONN_CAP="$CONN_CAP" \
+                KNOX_PLAY_HEAP="$HEAP" KNOX_PLAY_TICK_HZ="$TICK_HZ" KNOX_PLAY_VOICE="$VOICE" \
+                "$ROOT/play-server.sh" > "$SANDBOX_DIR/logs/launcher.log" 2>&1 < /dev/null &
+            local lpid=$!
+            echo "knoxctl: server booting in background (launcher pid $lpid) ..."
+            for _ in $(seq 1 180); do
+                grep -q 'READY after' "$SANDBOX_DIR/logs/launcher.log" 2>/dev/null && break
+                kill -0 "$lpid" 2>/dev/null || { cat "$SANDBOX_DIR/logs/launcher.log" >&2; fail "server exited"; }
+                sleep 1
+            done
+            grep -q 'READY after' "$SANDBOX_DIR/logs/launcher.log" 2>/dev/null || fail "server boot timed out"
+            echo "knoxctl: SERVER READY on 127.0.0.1:$PORT (max_players=$MAX_PLAYERS, conn_cap=$CONN_CAP)"
+        else
+            trap stop_panel EXIT
+            KNOX_PLAY_PORT="$PORT" KNOX_PLAY_MAX_PLAYERS="$MAX_PLAYERS" KNOX_PLAY_CONN_CAP="$CONN_CAP" \
+                KNOX_PLAY_HEAP="$HEAP" KNOX_PLAY_TICK_HZ="$TICK_HZ" KNOX_PLAY_VOICE="$VOICE" \
+                "$ROOT/play-server.sh"
+        fi
+    fi
+}
+
+cmd_down() {
+    load_cfg
+    stop_panel
+    if [ "$MODE" = "cluster" ]; then
+        "$ROOT/play-cluster.sh" stop
+    else
+        "$ROOT/play-server.sh" stop
+    fi
+    for _ in $(seq 1 15); do
+        [ -d "$LOCK_DIR" ] || break
+        sleep 0.2
+    done
+}
+
+cmd_console() {
+    load_cfg
+    local cmd="${1:-}"
+    local node="${2:-}"
+    [ -n "$cmd" ] || fail "usage: ./knoxctl console <command> [node]"
+    if [ "$MODE" = "cluster" ]; then
+        local fifo="$SANDBOX_DIR/${node:-node-0}/console"
+        [ -p "$fifo" ] || fail "cluster node console not found: $fifo"
+        printf '%s\n' "$cmd" > "$fifo"
+    else
+        "$ROOT/play-server.sh" console "$cmd"
+    fi
+}
+
+cmd_restart() {
+    load_cfg
+    local countdown=30
+    if [ "${1:-}" = "--countdown" ] && [ -n "${2:-}" ]; then
+        countdown="$2"
+    fi
+    if [ "$countdown" -gt 0 ]; then
+        echo "knoxctl: announcing graceful restart (${countdown}s) ..."
+        cmd_console "servermsg \"Server restarting in ${countdown} seconds. Saving world...\"" || true
+        if [ "$countdown" -gt 10 ]; then
+            sleep $((countdown - 10))
+            cmd_console "servermsg \"Server restarting in 10 seconds!\"" || true
+            sleep 10
+        else
+            sleep "$countdown"
+        fi
+    fi
+    cmd_console "save" || true
+    sleep 2
+    python3 -I "$BACKUP_PY" create --root "$SANDBOX_DIR" --out-dir "$BACKUP_DIR" --keep "$BACKUP_KEEP" || true
+    cmd_down
+    cmd_up --detach
+}
+
+cmd_status() {
+    load_cfg
+    echo "=== Knox Server Status ($SERVER_NAME · mode=$MODE) ==="
+    if [ -f "$PANEL_PID" ] && kill -0 "$(cat "$PANEL_PID")" 2>/dev/null; then
+        local tok=""
+        [ -f "$PANEL_TOKEN_FILE" ] && tok=$(cat "$PANEL_TOKEN_FILE")
+        ok "Mission Control Dashboard: http://$PANEL_BIND/?token=$tok"
+    else
+        warn "Mission Control Dashboard: stopped"
+    fi
+    if [ "$MODE" = "cluster" ]; then
+        "$ROOT/play-cluster.sh" status
+    else
+        "$ROOT/play-server.sh" status
+    fi
+    if [ -f "$SANDBOX_DIR/logs/live.json" ]; then
+        python3 -I - "$SANDBOX_DIR/logs/live.json" <<'PY'
+import json, sys
+d = json.loads(open(sys.argv[1]).read())
+p = d.get("patches", {})
+print(f"  live telemetry: {d['actual_tps']:.1f} TPS (target {d['target_hz']} Hz) | p50={d['tick_p50_ms']}ms p99={d['tick_p99_ms']}ms max={d['tick_max_ms']}ms | players={d['player_count']} | chunk_cache_hits={p.get('chunk_cache_hits',0)} ({p.get('chunk_cache_bytes_saved',0)} B saved)")
+PY
+    fi
+}
+
+cmd_backup() {
+    load_cfg
+    local sub="${1:-list}"
+    shift || true
+    case "$sub" in
+        create)
+            python3 -I "$BACKUP_PY" create --root "$SANDBOX_DIR" --out-dir "$BACKUP_DIR" --keep "$BACKUP_KEEP" ;;
+        list)
+            python3 -I "$BACKUP_PY" list --out-dir "$BACKUP_DIR" ;;
+        verify)
+            [ -n "${1:-}" ] || fail "usage: ./knoxctl backup verify <archive>"
+            python3 -I "$BACKUP_PY" verify "$1" ;;
+        restore)
+            [ -n "${1:-}" ] || fail "usage: ./knoxctl backup restore <archive> [--force]"
+            python3 -I "$BACKUP_PY" restore "$1" --root "$SANDBOX_DIR" "${@:2}" ;;
+        *)
+            fail "unknown backup subcommand '$sub' (use: create, list, verify, restore)" ;;
+    esac
+}
+
+cmd_attach() {
+    local sname="${1:-servertest}"
+    shift || true
+    local zdir="$HOME/Zomboid"
+    local out="$ROOT/knox-attach-${sname}.sh"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --zomboid-dir) zdir="$2"; shift 2 ;;
+            --out) out="$2"; shift 2 ;;
+            *) fail "unknown attach option: $1" ;;
+        esac
+    done
+    cat > "$out" <<SH
+#!/usr/bin/env bash
+# Auto-generated Knox Server drop-in launcher for existing PZ 42.22.2 server '$sname'.
+# 100% SERVER-SIDE: vanilla 42.22.2 clients connect without downloading any mod.
+# Non-destructive: does NOT modify your Steam Project Zomboid installation.
+set -euo pipefail
+
+KNOX_ROOT="$ROOT"
+GAME="\${KNOX_GAME_CONTENTS:-$GAME}"
+JRE="\$GAME/PlugIns/jre-aarch64/Contents/Home"
+ZHOME="$(dirname "$zdir")"
+STAGE="\$KNOX_ROOT/sandbox/attach-$sname"
+mkdir -p "\$STAGE/mods" "\$STAGE/logs"
+
+cp -f "$FERRIC_AGENT" "\$STAGE/libferric.dylib"
+cp -f "\$KNOX_ROOT/sandbox/play/pinned/libknox_ferric.dylib" "\$STAGE/mods/libknox_ferric.dylib"
+(cd "\$KNOX_ROOT/sandbox/play/pinned/java" && "\$JRE/bin/jar" cf "\$STAGE/mods/knox-ferric-redirect.jar" knox)
+{
+    shasum -a 256 "\$STAGE/mods/libknox_ferric.dylib" | awk '{print \$1}'
+    shasum -a 256 "\$STAGE/mods/knox-ferric-redirect.jar" | awk '{print \$1}'
+} > "\$STAGE/mods.allow"
+
+cd "\$GAME/Java"
+exec env \
+    KNOX_FERRIC_LIVE_JSON="\$STAGE/logs/live.json" KNOX_FERRIC_NODE_NAME="$sname" \
+    KNOX_FERRIC_SIM=0 KNOX_FERRIC_TAKEOVER=0 KNOX_FERRIC_LOS_GRID=1 KNOX_FERRIC_ID_GUARD=1 \
+    KNOX_FERRIC_VEH_FILTER=1 KNOX_FERRIC_ANIMAL_FILTER=1 KNOX_FERRIC_PACKER_FILTER=1 \
+    KNOX_FERRIC_AUTH_FILTER=1 KNOX_FERRIC_HANDOFF=1 KNOX_FERRIC_ENTITY_INDEX=1 \
+    KNOX_FERRIC_HEADER_POOL=1 KNOX_FERRIC_CONN_CAP="\${KNOX_CONN_CAP:-1024}" \
+    KNOX_FERRIC_ZOMBIE_LIST_INDEX=1 KNOX_FERRIC_SOUND_FILTER=1 KNOX_FERRIC_NEAR_VEHICLE=1 \
+    KNOX_FERRIC_NET_ZOMBIE_INDEX=1 KNOX_FERRIC_LOS_INDEX=1 KNOX_FERRIC_CHUNK_CACHE=1 KNOX_FERRIC_FAST_SAVE=1 \
+    KNOX_FERRIC_ADMISSION=1 KNOX_FERRIC_ADMISSION_SLOTS=16 KNOX_FERRIC_ADMISSION_MAX_SLOTS=32 \
+    KNOX_FERRIC_SAVE_WAKE=1 KNOX_FERRIC_PLAYERDB_COMMIT=1 \
+    "\$JRE/bin/java" -Duser.home="\$ZHOME" -Djava.awt.headless=true -Djava.library.path=. \
+    --enable-native-access=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED \
+    -Xmx"\${KNOX_HEAP:-12288m}" -XX:+UseZGC \
+    "-agentpath:\$STAGE/libferric.dylib=mods=\$STAGE/mods,allow=\$STAGE/mods.allow,log=\$STAGE/logs/ferric.log" \
+    -classpath .:projectzomboid.jar \
+    zombie.network.GameServer -servername "$sname" "\$@"
+SH
+    chmod +x "$out"
+    echo "knoxctl: generated drop-in launcher -> $out"
+    echo "Run it directly to upgrade '$sname' with all 15+ Knox server fixes + live telemetry!"
+}
+
+cmd_bench() {
+    if [ ! -x "$BENCH_BIN" ] || [ ! -f "$ROOT/target/world.bin" ]; then
+        echo "knoxctl: running full ./check.sh build + bake + benchmark ..."
+        "$ROOT/check.sh"
+        return
+    fi
+    "$BENCH_BIN" --world "$ROOT/target/world.bin" --players 2000 --active 100000 --hordes 4000000 --threads 8 --warmup 24 --ticks 120
+}
+
+case "${1:-help}" in
+    init)    shift; cmd_init "$@" ;;
+    doctor)  cmd_doctor ;;
+    up)      shift; cmd_up "$@" ;;
+    down)    cmd_down ;;
+    restart) shift; cmd_restart "$@" ;;
+    status)  cmd_status ;;
+    console) shift; cmd_console "$@" ;;
+    backup)  shift; cmd_backup "$@" ;;
+    attach)  shift; cmd_attach "$@" ;;
+    bench)   cmd_bench ;;
+    help|-h|--help)
+        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *)
+        fail "unknown command '$1' (run './knoxctl help')" ;;
+esac

@@ -1,0 +1,18 @@
+[package]
+name = "knox-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Knox Server binaries: offline PZ 42.22.2 map compiler, 60 Hz UDP server, client load swarm, and zero-alloc scale benchmark."
+
+[lints]
+workspace = true
+
+[dependencies]
+knox-world = { path = "../knox-world" }
+knox-horde = { path = "../knox-horde" }
+knox-sim = { path = "../knox-sim" }
+knox-net = { path = "../knox-net" }
+knox-save = { path = "../knox-save" }

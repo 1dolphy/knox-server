@@ -1,0 +1,33 @@
+[package]
+name = "knox-frontdoor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Knox Server's front door: one UDP port in front of several Project Zomboid servers. A NAT-style, sticky, per-client relay, std only; with the terminate feature it ends RakNet itself so a player can move between servers."
+
+[lints]
+workspace = true
+
+[dependencies]
+# Only with --features terminate (C2): the load client's clean-room RakNet, used by path (the
+# conductor's decision; only rust-load-client edits it). The plain relay stays std only.
+knox_loadclient = { path = "../knox-loadclient", optional = true }
+# Only with --features terminate: readiness for the server sockets (6.C step 2; the conductor's
+# decision 2026-11-30 08:15Z). polling 3.11.0, smol project, Apache-2.0 OR MIT; its tree is
+# rustix, cfg-if and tracing. Pinned exactly; its one unsafe call is in src/terminate/watch.rs.
+polling = { version = "=3.11.0", optional = true }
+# Only with --features socket-time, a measurement build that is never shipped: the kernel's
+# receive time of each server datagram (SO_TIMESTAMP through recvmsg; src/terminate/stamp.rs).
+# libc 0.2.191 is already in the lock through polling's tree, so nothing new is downloaded.
+libc = { version = "=0.2.191", optional = true }
+# Only with --features terminate: lever B for 6.C, a socket per client sharing the door's port
+# (SO_REUSEADDR + SO_REUSEPORT, then connect). rustix 1.1.6 is already in the lock through
+# polling's tree (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT); only its safe "net" calls
+# are used (src/terminate/watch.rs, `shared_socket`), so no new unsafe and nothing downloaded.
+rustix = { version = "=1.1.6", features = ["net"], optional = true }
+
+[features]
+terminate = ["dep:knox_loadclient", "dep:polling", "dep:rustix"]
+socket-time = ["terminate", "dep:libc"]

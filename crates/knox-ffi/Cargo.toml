@@ -1,0 +1,19 @@
+[package]
+name = "knox-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Versioned C ABI for embedding Knox Server into C/C++ or foreign runtimes."
+
+[lib]
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+knox-world = { path = "../knox-world" }
+knox-horde = { path = "../knox-horde" }
+knox-sim = { path = "../knox-sim" }

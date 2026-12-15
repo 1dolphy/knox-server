@@ -1,0 +1,18 @@
+[package]
+name = "knox_loadclient"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Clean-room headless RakNet 4 + Project Zomboid 42.22.2 load client and wire library (std-only)"
+publish = false
+
+# Zero external dependencies on purpose: std only.
+[dependencies]
+
+[[bin]]
+name = "knox-loadclient"
+path = "src/bin/knox-loadclient.rs"
+
+[[bin]]
+name = "knox-udp-recorder"
+path = "src/bin/knox-udp-recorder.rs"
