@@ -3,7 +3,7 @@
 > **100% Server-Side. Zero Client Mods Required. Pure-MIT, Zero External Rust Dependencies (`std`-only).**
 > Players on stock Steam Project Zomboid **Build 42.22.2** just click **Join**.
 > Read the full engineering deep-dive: **[5,000 Players, 4,000,000 Zombies, 1 GiB RAM: How We Built the Calcite of Project Zomboid (`docs/BLOG.md`)](docs/BLOG.md)**
-
+Made with Gemini Neon.
 ---
 
 ## Why Server Owners Switch to Knox
