@@ -43,6 +43,10 @@ public final class SoundRelevance {
     public static final int OUT_LEN = 10;
 
     static volatile boolean on = "1".equals(System.getenv("KNOX_FERRIC_SOUND_FILTER"));
+
+    public static void setEnabled(boolean enabled) {
+        on = enabled;
+    }
     static volatile boolean verify = "1".equals(System.getenv("KNOX_FERRIC_SOUND_VERIFY"));
 
     private static final MethodHandle IS_RELEVANT;

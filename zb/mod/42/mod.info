@@ -1,0 +1,7 @@
+name=Knox Server
+id=KnoxServer
+description=High-scale Project Zomboid 42.22.2 server optimizer (ParallelPacker Wire Arena, FastZombieIngest, ChunkCache, FastSave, NetZombieIndex, LosIndex, NearVehicle, SoundRelevance, and 1 Hz Mission Control telemetry). 100% server-side; runs natively under standard ZombieBuddy 2.3+ with zero custom loaders.
+versionMin=42.0
+javaJarFile=media/java/KnoxServer.jar
+javaPkgName=knox.zb
+ZBVersionMin=2.3.0

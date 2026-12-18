@@ -2,7 +2,9 @@
 
 > **100% Server-Side. Zero Client Mods Required. Pure-MIT, Zero External Rust Dependencies (`std`-only).**
 > Players on stock Steam Project Zomboid **Build 42.22.2** just click **Join**.
-> Read the full engineering deep-dive: **[5,000 Players, 4,000,000 Zombies, 1 GiB RAM: How We Built the Calcite of Project Zomboid (`docs/BLOG.md`)](docs/BLOG.md)**
+> - **Deep-Dive Blog Post:** [5,000 Players, 4,000,000 Zombies, 1 GiB RAM: How We Built the Calcite of Project Zomboid (`docs/BLOG.md`)](docs/BLOG.md)
+> - **Mod Compatibility & Drop-In Guide (ZombieBuddy 2.3+ & Steam Workshop):** [`docs/MODS.md`](docs/MODS.md)
+
 Made with Gemini Neon.
 ---
 

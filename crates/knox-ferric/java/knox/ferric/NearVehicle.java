@@ -33,6 +33,10 @@ public final class NearVehicle {
     static final int CELL = 16;
 
     static volatile boolean on = "1".equals(System.getenv("KNOX_FERRIC_NEAR_VEHICLE"));
+
+    public static void setEnabled(boolean enabled) {
+        on = enabled;
+    }
     static volatile boolean verify = "1".equals(System.getenv("KNOX_FERRIC_NEAR_VEHICLE_VERIFY"));
     static float slack = parse(System.getenv("KNOX_FERRIC_NEAR_VEHICLE_SLACK"), 8.0f);
 

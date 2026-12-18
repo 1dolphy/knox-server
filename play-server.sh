@@ -70,6 +70,10 @@ CHUNK_CACHE="${KNOX_PLAY_CHUNK_CACHE:-1}"
 VOICE="${KNOX_PLAY_VOICE:-0}"
 WORLD_HORDE="${KNOX_PLAY_WORLD_HORDE:-1}"      # map-wide 1M-zombie Kentucky knox-horde migration bridge (0: off)
 WORLD_HORDE_ZOMBIES="${KNOX_PLAY_WORLD_HORDE_ZOMBIES:-1000000}"
+STEAM="${KNOX_PLAY_STEAM:-0}"                  # 1: enable Steam Workshop downloads & Steam relay; 0: -nosteam
+MODS_LIST="${KNOX_PLAY_MODS:-}"                # semicolon-separated PZ Mods= list (e.g. "ModA;ModB")
+WORKSHOP_ITEMS="${KNOX_PLAY_WORKSHOP_ITEMS:-}" # semicolon-separated Steam Workshop IDs (e.g. "2169435993;2392709985")
+MAP_LIST="${KNOX_PLAY_MAP:-Muldraugh, KY}"     # semicolon-separated Map= list (custom map mods first)
 HZ="${KNOX_PLAY_TICK_HZ:-10}"       # 10 = stock; 20 is experimental (wall 5)
 SESSION_TICKS="${KNOX_PLAY_SESSION_TICKS:-144000}"   # ticks measured for the results at shutdown (4 h at 10 Hz; ~40 MB)
 KZ="${KNOX_PLAY_KNOX_ZOMBIES:-0}"            # B2: N Knox-authoritative zombies around the first player (0: off)
@@ -195,9 +199,9 @@ UPnP=false
 PauseEmpty=true
 SteamVAC=false
 DoLuaChecksum=false
-Mods=
-WorkshopItems=
-Map=Muldraugh, KY
+Mods=$MODS_LIST
+WorkshopItems=$WORKSHOP_ITEMS
+Map=$MAP_LIST
 DefaultPort=$PORT
 UDPPort=$((PORT + 1))
 RCONPort=0
@@ -206,6 +210,9 @@ MaxPlayers=$MAX_PLAYERS
 INI
 else
     sed -i '' -e "s/^DefaultPort=.*/DefaultPort=$PORT/" -e "s/^UDPPort=.*/UDPPort=$((PORT + 1))/" -e "s/^MaxPlayers=.*/MaxPlayers=$MAX_PLAYERS/" "$INI"
+    [ -z "$MODS_LIST" ] || sed -i '' -e "s|^Mods=.*|Mods=$MODS_LIST|" "$INI"
+    [ -z "$WORKSHOP_ITEMS" ] || sed -i '' -e "s|^WorkshopItems=.*|WorkshopItems=$WORKSHOP_ITEMS|" "$INI"
+    [ "$MAP_LIST" = "Muldraugh, KY" ] || sed -i '' -e "s|^Map=.*|Map=$MAP_LIST|" "$INI"
 fi
 sed -i '' -e '/^SpawnPoint=/d' "$INI"   # never a stale one from an earlier run
 case "$SPAWN" in
@@ -307,7 +314,7 @@ exec 3<>"$FIFO"     # held open, so the server's console never sees end-of-file
     KNOX_FERRIC_SAVE_WAKE=$FIX KNOX_FERRIC_PLAYERDB_COMMIT=$FIX \
     exec "$JRE/bin/java" -Duser.home="$HOMEDIR" -Djava.awt.headless=true -Djava.library.path=. \
         --enable-native-access=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED \
-        -Dzomboid.steam=0 "-Xmx$HEAP" -XX:+UseZGC \
+        -Dzomboid.steam="$STEAM" "-Xmx$HEAP" -XX:+UseZGC \
         "-agentpath:$P/libferric.dylib=mods=$MODS,allow=$P/mods.allow,log=$LOGDIR/ferric.log" \
         -classpath .:projectzomboid.jar \
         zombie.network.GameServer -servername "$NAME" -adminpassword "$ADMINPW"

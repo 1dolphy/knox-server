@@ -34,7 +34,11 @@ import zombie.network.ServerMap;
 public final class FastSave {
     public static final int OUT_LEN = 8;
 
-    private static final boolean ON = "1".equals(System.getenv("KNOX_FERRIC_FAST_SAVE"));
+    private static volatile boolean on = "1".equals(System.getenv("KNOX_FERRIC_FAST_SAVE"));
+
+    public static void setEnabled(boolean enabled) {
+        on = enabled;
+    }
     private static final int THREADS = resolveThreads();
 
     private static final AtomicLong CALLS = new AtomicLong();
@@ -130,7 +134,7 @@ public final class FastSave {
      */
     public static void saveAll(ServerMap map) {
         CALLS.incrementAndGet();
-        if (!ON || !HANDLES_OK || map == null) {
+        if (!on || !HANDLES_OK || map == null) {
             STOCK_FALLBACKS.incrementAndGet();
             if (map != null) {
                 map.SaveAll();
@@ -255,7 +259,7 @@ public final class FastSave {
         if (out == null || out.length < OUT_LEN) {
             return;
         }
-        out[0] = ON ? 1 : 0;
+        out[0] = on ? 1 : 0;
         out[1] = HANDLES_OK ? 1 : 0;
         out[2] = THREADS;
         out[3] = (int) Math.min(Integer.MAX_VALUE, CALLS.get());

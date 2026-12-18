@@ -69,6 +69,10 @@ load_cfg() {
     PANEL_BIND=$(cfg_get panel_bind "127.0.0.1:27480")
     BACKUP_KEEP=$(cfg_get backup_keep "24")
     DISCORD_WEBHOOK=$(cfg_get discord_webhook "")
+    STEAM=$(cfg_get steam "0")
+    MODS_LIST=$(cfg_get mods "")
+    WORKSHOP_ITEMS=$(cfg_get workshop_items "")
+    MAP_LIST=$(cfg_get map "Muldraugh, KY")
     if [ "$MODE" = "cluster" ]; then
         SANDBOX_DIR="$ROOT/sandbox/cluster"
     else
@@ -104,6 +108,12 @@ heap = "6144m"
 tick_hz = 10
 voice = 0
 
+# Steam Workshop & Lua Mods (100% compatible with stock PZ 42.22.2 mods & custom maps)
+steam = 0
+mods = ""
+workshop_items = ""
+map = "Muldraugh, KY"
+
 # Built-in Mission Control Web Dashboard, Interactive Kentucky Map, & Prometheus /metrics
 panel_enable = 1
 panel_bind = "127.0.0.1:27480"
@@ -128,6 +138,12 @@ conn_cap = 1024
 heap = "16384m"
 tick_hz = 10
 voice = 0
+
+# Steam Workshop & Lua Mods (100% compatible with stock PZ 42.22.2 mods & custom maps)
+steam = 0
+mods = ""
+workshop_items = ""
+map = "Muldraugh, KY"
 
 # Built-in Mission Control Web Dashboard, Interactive Kentucky Map, & Prometheus /metrics
 panel_enable = 1
@@ -157,6 +173,12 @@ conn_cap = 1024
 heap = "8192m"
 tick_hz = 10
 voice = 0
+
+# Steam Workshop & Lua Mods (100% compatible with stock PZ 42.22.2 mods & custom maps)
+steam = 0
+mods = ""
+workshop_items = ""
+map = "Muldraugh, KY"
 
 # Built-in Mission Control Web Dashboard, Interactive Kentucky Map, & Prometheus /metrics
 panel_enable = 1
@@ -326,6 +348,8 @@ cmd_up() {
         if [ "$detach" = 1 ]; then
             KNOX_PLAY_PORT="$PORT" KNOX_PLAY_MAX_PLAYERS="$MAX_PLAYERS" KNOX_PLAY_CONN_CAP="$CONN_CAP" \
                 KNOX_PLAY_HEAP="$HEAP" KNOX_PLAY_TICK_HZ="$TICK_HZ" KNOX_PLAY_VOICE="$VOICE" \
+                KNOX_PLAY_STEAM="$STEAM" KNOX_PLAY_MODS="$MODS_LIST" \
+                KNOX_PLAY_WORKSHOP_ITEMS="$WORKSHOP_ITEMS" KNOX_PLAY_MAP="$MAP_LIST" \
                 "$ROOT/play-server.sh" > "$SANDBOX_DIR/logs/launcher.log" 2>&1 < /dev/null &
             local lpid=$!
             echo "knoxctl: server booting in background (launcher pid $lpid) ..."
@@ -340,6 +364,8 @@ cmd_up() {
             trap stop_panel EXIT
             KNOX_PLAY_PORT="$PORT" KNOX_PLAY_MAX_PLAYERS="$MAX_PLAYERS" KNOX_PLAY_CONN_CAP="$CONN_CAP" \
                 KNOX_PLAY_HEAP="$HEAP" KNOX_PLAY_TICK_HZ="$TICK_HZ" KNOX_PLAY_VOICE="$VOICE" \
+                KNOX_PLAY_STEAM="$STEAM" KNOX_PLAY_MODS="$MODS_LIST" \
+                KNOX_PLAY_WORKSHOP_ITEMS="$WORKSHOP_ITEMS" KNOX_PLAY_MAP="$MAP_LIST" \
                 "$ROOT/play-server.sh"
         fi
     fi
@@ -446,57 +472,234 @@ cmd_attach() {
     local sname="${1:-servertest}"
     shift || true
     local zdir="$HOME/Zomboid"
-    local out="$ROOT/knox-attach-${sname}.sh"
+    local gdir="$GAME"
+    local out="$ROOT/start-knox-${sname}.sh"
+    local steam_mode="1"
+    local heap="12288m"
+    local conn_cap="1024"
+    local panel_bind="127.0.0.1:27480"
+    local panel_on="1"
+    local world_horde="0"
+    local safe_mode="0"
     while [ $# -gt 0 ]; do
         case "$1" in
-            --zomboid-dir) zdir="$2"; shift 2 ;;
+            --zomboid-dir|--cachedir) zdir="$2"; shift 2 ;;
+            --game-dir) gdir="$2"; shift 2 ;;
             --out) out="$2"; shift 2 ;;
-            *) fail "unknown attach option: $1" ;;
+            --steam) steam_mode="1"; shift ;;
+            --nosteam) steam_mode="0"; shift ;;
+            --heap) heap="$2"; shift 2 ;;
+            --conn-cap) conn_cap="$2"; shift 2 ;;
+            --panel-bind) panel_bind="$2"; shift 2 ;;
+            --no-panel) panel_on="0"; shift ;;
+            --world-horde) world_horde="1"; shift ;;
+            --safe-mode) safe_mode="1"; shift ;;
+            *) fail "unknown attach option: $1 (use: --zomboid-dir, --game-dir, --steam|--nosteam, --heap, --conn-cap, --panel-bind, --no-panel, --world-horde, --safe-mode, --out)" ;;
         esac
     done
+    local ppack_default="1" fzing_default="1" ccache_default="1"
+    if [ "$safe_mode" = "1" ]; then
+        ppack_default="0"; fzing_default="0"
+    fi
     cat > "$out" <<SH
 #!/usr/bin/env bash
-# Auto-generated Knox Server drop-in launcher for existing PZ 42.22.2 server '$sname'.
-# 100% SERVER-SIDE: vanilla 42.22.2 clients connect without downloading any mod.
-# Non-destructive: does NOT modify your Steam Project Zomboid installation.
+# Auto-generated Knox Server LITERAL DROP-IN launcher for existing PZ 42.22.2 server '$sname'.
+#
+# - 100% SERVER-SIDE & MOD-COMPATIBLE: runs your real projectzomboid.jar, Kahlua Lua VM,
+#   Steam Workshop mods (WorkshopItems=), Lua mods (Mods=), custom maps (Map=),
+#   SandboxVars.lua, spawnregions.lua, and existing saves UNCHANGED via -cachedir.
+# - ZERO CLIENT MODS REQUIRED: stock Steam Project Zomboid 42.22.2 clients join directly.
+# - NON-DESTRUCTIVE: never modifies your Steam install or overwrites your .ini/saves.
+# - Supports Linux SteamCMD dedicated servers AND macOS Steam installs automatically.
+#
+# Usage:
+#   ./$(basename "$out")                  # Launch your existing modded '$sname' with Knox
+#   ./$(basename "$out") --dry-run        # Inspect detected mods, paths, and JVM command without booting
+#   ./$(basename "$out") -adminpassword X # Pass any standard PZ GameServer flags straight through
 set -euo pipefail
 
 KNOX_ROOT="$ROOT"
-GAME="\${KNOX_GAME_CONTENTS:-$GAME}"
-JRE="\$GAME/PlugIns/jre-aarch64/Contents/Home"
-ZHOME="$(dirname "$zdir")"
-STAGE="\$KNOX_ROOT/sandbox/attach-$sname"
-mkdir -p "\$STAGE/mods" "\$STAGE/logs"
+SNAME="$sname"
+ZDIR="\${KNOX_ZOMBOID_DIR:-$zdir}"
+GAME="\${KNOX_GAME_CONTENTS:-$gdir}"
+STEAM_MODE="\${KNOX_STEAM:-$steam_mode}"
+HEAP="\${KNOX_HEAP:-$heap}"
+CONN_CAP="\${KNOX_CONN_CAP:-$conn_cap}"
+PANEL_ON="\${KNOX_PANEL:-$panel_on}"
+PANEL_BIND="\${KNOX_PANEL_BIND:-$panel_bind}"
+WORLD_HORDE="\${KNOX_WORLD_HORDE:-$world_horde}"
+DRY_RUN=0
+PASS_ARGS=()
+for arg in "\$@"; do
+    if [ "\$arg" = "--dry-run" ]; then
+        DRY_RUN=1
+    else
+        PASS_ARGS+=("\$arg")
+    fi
+done
 
-cp -f "$FERRIC_AGENT" "\$STAGE/libferric.dylib"
-cp -f "\$KNOX_ROOT/sandbox/play/pinned/libknox_ferric.dylib" "\$STAGE/mods/libknox_ferric.dylib"
-(cd "\$KNOX_ROOT/sandbox/play/pinned/java" && "\$JRE/bin/jar" cf "\$STAGE/mods/knox-ferric-redirect.jar" knox)
+# 1. Cross-platform Linux SteamCMD / macOS Steam layout detection
+OS="\$(uname -s)"
+if [ "\$OS" = "Darwin" ]; then
+    EXT="dylib"
+    HASH_CMD() { shasum -a 256 "\$1" | awk '{print \$1}'; }
+    JAVA_DIR="\${KNOX_JAVA_DIR:-\$GAME/Java}"
+    JRE="\${KNOX_JRE:-\$GAME/PlugIns/jre-aarch64/Contents/Home}"
+    NATIVES="\$JAVA_DIR"
+else
+    EXT="so"
+    HASH_CMD() { sha256sum "\$1" | awk '{print \$1}'; }
+    if [ -f "\$GAME/java/projectzomboid.jar" ]; then
+        JAVA_DIR="\$GAME/java"
+    else
+        JAVA_DIR="\${KNOX_JAVA_DIR:-\$GAME/Java}"
+    fi
+    if [ -x "\$GAME/jre64/bin/java" ]; then
+        JRE="\$GAME/jre64"
+    else
+        JRE="\${KNOX_JRE:-\$GAME/jre}"
+    fi
+    NATIVES="\$GAME/linux64:\$GAME/natives:\$JAVA_DIR"
+fi
+
+# 2. Inspect existing modded server configuration (READ-ONLY: never modifies your .ini!)
+INI="\$ZDIR/Server/\$SNAME.ini"
+echo "=== Knox Server Drop-In Launcher (server=\$SNAME · os=\$OS · steam=\$STEAM_MODE) ==="
+echo "  cachedir : \$ZDIR"
+echo "  game dir : \$JAVA_DIR"
+if [ -f "\$INI" ]; then
+    INI_MODS=\$(awk -F= '/^Mods=/{print substr(\$0, index(\$0,"=")+1); exit}' "\$INI" || true)
+    INI_WS=\$(awk -F= '/^WorkshopItems=/{print substr(\$0, index(\$0,"=")+1); exit}' "\$INI" || true)
+    INI_MAP=\$(awk -F= '/^Map=/{print substr(\$0, index(\$0,"=")+1); exit}' "\$INI" || true)
+    INI_MAX=\$(awk -F= '/^MaxPlayers=/{print substr(\$0, index(\$0,"=")+1); exit}' "\$INI" || true)
+    echo "  ini      : \$INI (preserved untouched)"
+    echo "  Mods     : \${INI_MODS:-<none>}"
+    echo "  Workshop : \${INI_WS:-<none>}"
+    echo "  Map      : \${INI_MAP:-Muldraugh, KY}"
+    echo "  MaxPlay  : \${INI_MAX:-32} (Knox conn_cap=\$CONN_CAP)"
+else
+    echo "  ini      : \$INI (not created yet — PZ will generate it on first boot)"
+fi
+
+# 3. Stage ferric agent + knox-ferric native library + redirect JAR cleanly in sandbox/attach-\$SNAME
+STAGE="\$KNOX_ROOT/sandbox/attach-\$SNAME"
+mkdir -p "\$STAGE/mods" "\$STAGE/logs" "\$STAGE/backups"
+
+AGENT_SRC="\${KNOX_FERRIC_AGENT:-$FERRIC_AGENT}"
+[ -f "\$AGENT_SRC" ] || AGENT_SRC="\$KNOX_ROOT/sandbox/pinned-agent-abi4/libferric.\$EXT"
+KNOX_MOD_SRC="\${KNOX_MOD_LIB:-\$KNOX_ROOT/sandbox/play/pinned/libknox_ferric.\$EXT}"
+[ -f "\$KNOX_MOD_SRC" ] || KNOX_MOD_SRC="\$KNOX_ROOT/target/release/libknox_ferric.\$EXT"
+
+if [ "\$DRY_RUN" = "1" ]; then
+    echo "  agent    : \$AGENT_SRC (\$( [ -f "\$AGENT_SRC" ] && echo found || echo MISSING ))"
+    echo "  mod lib  : \$KNOX_MOD_SRC (\$( [ -f "\$KNOX_MOD_SRC" ] && echo found || echo MISSING ))"
+    echo "  walls    : 0a-0q (ParallelPacker=\${KNOX_FERRIC_PARALLEL_PACKER:-$ppack_default}, FastZombieIngest=\${KNOX_FERRIC_FAST_ZOMBIE_INGEST:-$fzing_default}, ChunkCache=\${KNOX_FERRIC_CHUNK_CACHE:-$ccache_default}, FastSave=\${KNOX_FERRIC_FAST_SAVE:-1}, WorldHorde=\$WORLD_HORDE)"
+    echo "DRY-RUN OK — ready to drop-in replace start-server.sh for '\$SNAME'!"
+    exit 0
+fi
+
+[ -f "\$AGENT_SRC" ] || { echo "ERROR: ferric agent not found at \$AGENT_SRC (set KNOX_FERRIC_AGENT)" >&2; exit 1; }
+[ -f "\$KNOX_MOD_SRC" ] || { echo "ERROR: libknox_ferric.\$EXT not found at \$KNOX_MOD_SRC (run: cargo build --release -p knox-ferric)" >&2; exit 1; }
+[ -f "\$JAVA_DIR/projectzomboid.jar" ] || { echo "ERROR: projectzomboid.jar not found in \$JAVA_DIR (set KNOX_GAME_CONTENTS)" >&2; exit 1; }
+
+cp -f "\$AGENT_SRC" "\$STAGE/libferric.\$EXT"
+cp -f "\$KNOX_MOD_SRC" "\$STAGE/mods/libknox_ferric.\$EXT"
+if [ -d "\$KNOX_ROOT/sandbox/play/pinned/java" ] && [ -x "\$JRE/bin/jar" ]; then
+    (cd "\$KNOX_ROOT/sandbox/play/pinned/java" && "\$JRE/bin/jar" cf "\$STAGE/mods/knox-ferric-redirect.jar" knox)
+elif [ -f "\$KNOX_ROOT/sandbox/play/mods/knox-ferric-redirect.jar" ]; then
+    cp -f "\$KNOX_ROOT/sandbox/play/mods/knox-ferric-redirect.jar" "\$STAGE/mods/knox-ferric-redirect.jar"
+else
+    JDK="\${KNOX_JDK:-\$JRE}"
+    rm -rf "\$STAGE/classes" "\$STAGE/stubs" && mkdir -p "\$STAGE/classes" "\$STAGE/stubs"
+    "\$JDK/bin/javac" --release 25 -nowarn -d "\$STAGE/stubs" "\$KNOX_ROOT/crates/knox-ferric/java/stubs/zombie/vehicleNetworkSound/server/Connection.java"
+    "\$JDK/bin/javac" --release 25 -nowarn -cp "\$STAGE/stubs:\$JAVA_DIR/projectzomboid.jar" -d "\$STAGE/classes" "\$KNOX_ROOT"/crates/knox-ferric/java/knox/ferric/*.java
+    "\$JDK/bin/jar" cf "\$STAGE/mods/knox-ferric-redirect.jar" -C "\$STAGE/classes" .
+fi
 {
-    shasum -a 256 "\$STAGE/mods/libknox_ferric.dylib" | awk '{print \$1}'
-    shasum -a 256 "\$STAGE/mods/knox-ferric-redirect.jar" | awk '{print \$1}'
+    HASH_CMD "\$STAGE/mods/libknox_ferric.\$EXT"
+    HASH_CMD "\$STAGE/mods/knox-ferric-redirect.jar"
 } > "\$STAGE/mods.allow"
 
-cd "\$GAME/Java"
+# 4. Optional Mission Control Web Dashboard (knox-panel) alongside your modded server
+PANEL_PID=""
+cleanup_panel() {
+    [ -z "\$PANEL_PID" ] || kill "\$PANEL_PID" 2>/dev/null || true
+}
+trap cleanup_panel EXIT
+if [ "\$PANEL_ON" = "1" ] && [ -x "\$KNOX_ROOT/target/release/knox-panel" ]; then
+    TOK_FILE="\$STAGE/panel-token.txt"
+    [ -s "\$TOK_FILE" ] || (umask 077; openssl rand -hex 16 > "\$TOK_FILE")
+    TOK=\$(cat "\$TOK_FILE")
+    "\$KNOX_ROOT/target/release/knox-panel" \
+        --bind "\$PANEL_BIND" \
+        --server-name "\$SNAME" \
+        --mode single \
+        --max-players "\$CONN_CAP" \
+        --backup-dir "\$STAGE/backups" \
+        --backup-script "\$KNOX_ROOT/knoxctl" \
+        --token "\$TOK" \
+        --node "\$SNAME:\$STAGE/logs/live.json:\$STAGE/logs/server.log:\$STAGE/logs/ferric.log:\$STAGE/console" \
+        > "\$STAGE/logs/panel.log" 2>&1 &
+    PANEL_PID=\$!
+    echo "  panel    : http://\$PANEL_BIND/?token=\$TOK  (Prometheus: /metrics)"
+fi
+
+WORLD_HORDE_BIN=""
+if [ "\$WORLD_HORDE" = "1" ] && [ -f "\$KNOX_ROOT/target/world.bin" ]; then
+    WORLD_HORDE_BIN="\$KNOX_ROOT/target/world.bin"
+fi
+
+# 5. Launch real Project Zomboid 42.22.2 GameServer (all Steam Workshop & Lua mods active!)
+cd "\$JAVA_DIR"
+if [ "\$OS" = "Darwin" ]; then
+    export DYLD_LIBRARY_PATH="\${NATIVES}\${DYLD_LIBRARY_PATH:+:\$DYLD_LIBRARY_PATH}"
+else
+    export LD_LIBRARY_PATH="\${NATIVES}\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+fi
+
 exec env \
-    KNOX_FERRIC_LIVE_JSON="\$STAGE/logs/live.json" KNOX_FERRIC_NODE_NAME="$sname" \
-    KNOX_FERRIC_SIM=0 KNOX_FERRIC_TAKEOVER=0 KNOX_FERRIC_LOS_GRID=1 KNOX_FERRIC_ID_GUARD=1 \
-    KNOX_FERRIC_VEH_FILTER=1 KNOX_FERRIC_ANIMAL_FILTER=1 KNOX_FERRIC_PACKER_FILTER=1 \
-    KNOX_FERRIC_AUTH_FILTER=1 KNOX_FERRIC_HANDOFF=1 KNOX_FERRIC_ENTITY_INDEX=1 \
-    KNOX_FERRIC_HEADER_POOL=1 KNOX_FERRIC_CONN_CAP="\${KNOX_CONN_CAP:-1024}" \
-    KNOX_FERRIC_ZOMBIE_LIST_INDEX=1 KNOX_FERRIC_SOUND_FILTER=1 KNOX_FERRIC_NEAR_VEHICLE=1 \
-    KNOX_FERRIC_NET_ZOMBIE_INDEX=1 KNOX_FERRIC_LOS_INDEX=1 KNOX_FERRIC_CHUNK_CACHE=1 KNOX_FERRIC_FAST_SAVE=1 \
-    KNOX_FERRIC_ADMISSION=1 KNOX_FERRIC_ADMISSION_SLOTS=16 KNOX_FERRIC_ADMISSION_MAX_SLOTS=32 \
-    KNOX_FERRIC_SAVE_WAKE=1 KNOX_FERRIC_PLAYERDB_COMMIT=1 \
-    "\$JRE/bin/java" -Duser.home="\$ZHOME" -Djava.awt.headless=true -Djava.library.path=. \
+    KNOX_FERRIC_LIVE_JSON="\$STAGE/logs/live.json" KNOX_FERRIC_NODE_NAME="\$SNAME" \
+    KNOX_FERRIC_SIM=0 KNOX_FERRIC_TAKEOVER=0 \
+    KNOX_FERRIC_LOS_GRID="\${KNOX_FERRIC_LOS_GRID:-1}" \
+    KNOX_FERRIC_ID_GUARD="\${KNOX_FERRIC_ID_GUARD:-1}" \
+    KNOX_FERRIC_VEH_FILTER="\${KNOX_FERRIC_VEH_FILTER:-1}" \
+    KNOX_FERRIC_ANIMAL_FILTER="\${KNOX_FERRIC_ANIMAL_FILTER:-1}" \
+    KNOX_FERRIC_PACKER_FILTER="\${KNOX_FERRIC_PACKER_FILTER:-1}" \
+    KNOX_FERRIC_AUTH_FILTER="\${KNOX_FERRIC_AUTH_FILTER:-1}" \
+    KNOX_FERRIC_HANDOFF="\${KNOX_FERRIC_HANDOFF:-1}" \
+    KNOX_FERRIC_ENTITY_INDEX="\${KNOX_FERRIC_ENTITY_INDEX:-1}" \
+    KNOX_FERRIC_HEADER_POOL="\${KNOX_FERRIC_HEADER_POOL:-1}" \
+    KNOX_FERRIC_CONN_CAP="\$CONN_CAP" \
+    KNOX_FERRIC_ZOMBIE_LIST_INDEX="\${KNOX_FERRIC_ZOMBIE_LIST_INDEX:-1}" \
+    KNOX_FERRIC_SOUND_FILTER="\${KNOX_FERRIC_SOUND_FILTER:-1}" \
+    KNOX_FERRIC_NEAR_VEHICLE="\${KNOX_FERRIC_NEAR_VEHICLE:-1}" \
+    KNOX_FERRIC_NET_ZOMBIE_INDEX="\${KNOX_FERRIC_NET_ZOMBIE_INDEX:-1}" \
+    KNOX_FERRIC_LOS_INDEX="\${KNOX_FERRIC_LOS_INDEX:-1}" \
+    KNOX_FERRIC_CHUNK_CACHE="\${KNOX_FERRIC_CHUNK_CACHE:-$ccache_default}" \
+    KNOX_FERRIC_FAST_SAVE="\${KNOX_FERRIC_FAST_SAVE:-1}" \
+    KNOX_FERRIC_PARALLEL_PACKER="\${KNOX_FERRIC_PARALLEL_PACKER:-$ppack_default}" \
+    KNOX_FERRIC_FAST_ZOMBIE_INGEST="\${KNOX_FERRIC_FAST_ZOMBIE_INGEST:-$fzing_default}" \
+    KNOX_FERRIC_ADMISSION="\${KNOX_FERRIC_ADMISSION:-1}" \
+    KNOX_FERRIC_ADMISSION_SLOTS="\${KNOX_FERRIC_ADMISSION_SLOTS:-16}" \
+    KNOX_FERRIC_ADMISSION_MAX_SLOTS="\${KNOX_FERRIC_ADMISSION_MAX_SLOTS:-32}" \
+    KNOX_FERRIC_SAVE_WAKE="\${KNOX_FERRIC_SAVE_WAKE:-1}" \
+    KNOX_FERRIC_PLAYERDB_COMMIT="\${KNOX_FERRIC_PLAYERDB_COMMIT:-1}" \
+    KNOX_FERRIC_WORLD_HORDE_BIN="\$WORLD_HORDE_BIN" \
+    KNOX_FERRIC_WORLD_HORDE_SAVE="\$STAGE/world_horde.knoxhorde" \
+    KNOX_FERRIC_WORLD_HORDE_ZOMBIES="\${KNOX_WORLD_HORDE_ZOMBIES:-1000000}" \
+    "\$JRE/bin/java" -Djava.awt.headless=true "-Djava.library.path=\$NATIVES" \
+    -Dzomboid.steam="\$STEAM_MODE" \
     --enable-native-access=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED \
-    -Xmx"\${KNOX_HEAP:-12288m}" -XX:+UseZGC \
-    "-agentpath:\$STAGE/libferric.dylib=mods=\$STAGE/mods,allow=\$STAGE/mods.allow,log=\$STAGE/logs/ferric.log" \
+    -Xmx"\$HEAP" -XX:+UseZGC \
+    "-agentpath:\$STAGE/libferric.\$EXT=mods=\$STAGE/mods,allow=\$STAGE/mods.allow,log=\$STAGE/logs/ferric.log" \
     -classpath .:projectzomboid.jar \
-    zombie.network.GameServer -servername "$sname" "\$@"
+    zombie.network.GameServer -servername "\$SNAME" -cachedir="\$ZDIR" "\${PASS_ARGS[@]}"
 SH
     chmod +x "$out"
-    echo "knoxctl: generated drop-in launcher -> $out"
-    echo "Run it directly to upgrade '$sname' with all 15+ Knox server fixes + live telemetry!"
+    echo "knoxctl: generated cross-platform drop-in launcher -> $out"
+    echo "  • Preserves ALL existing Steam Workshop mods, Lua mods, custom maps, SandboxVars, & saves in: $zdir"
+    echo "  • Enables all 17+ Knox Walls (0a–0q: ParallelPacker Wire Arena, FastZombieIngest, ChunkCache, FastSave, etc.)"
+    echo "  • Test safely without booting: $out --dry-run"
 }
 
 cmd_bench() {
