@@ -250,8 +250,19 @@ public final class VanillaAdapter {
         emit("id_alloc/stock_i16_wrap_skip_minus_one", bb);
     }
 
+    private static void initRandCompat() {
+        try {
+            // PZ 42.22.2 required explicit init(); PZ 42.23.0+ initializes RandStandard in <clinit>.
+            zombie.core.random.RandStandard.class.getMethod("init")
+                    .invoke(zombie.core.random.RandStandard.INSTANCE);
+        } catch (NoSuchMethodException ignored) {
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
-        zombie.core.random.RandStandard.INSTANCE.init();
+        initRandCompat();
         probePzMath();
         probePzHash();
         probeShortFlags();

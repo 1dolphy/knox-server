@@ -280,7 +280,7 @@ public final class KnoxZbBridge {
             losIndexOn = false;
             log("LosIndex skipped (incompatible with this PZ build; using stock)");
         }
-        if (soundRelevanceOn && !checkLookupOk(cl, "knox.ferric.SoundRelevance", "reachable", false)) {
+        if (soundRelevanceOn && !checkLookupOk(cl, "knox.ferric.SoundRelevance", "needsFilter", false)) {
             soundRelevanceOn = false;
             log("SoundRelevance skipped (already native or unavailable on this PZ build; using stock)");
         }

@@ -652,16 +652,17 @@ fi
 
 cp -f "\$AGENT_SRC" "\$STAGE/libferric.\$EXT"
 cp -f "\$KNOX_MOD_SRC" "\$STAGE/mods/libknox_ferric.\$EXT"
-if [ -d "\$KNOX_ROOT/sandbox/play/pinned/java" ] && [ -x "\$JRE/bin/jar" ]; then
-    (cd "\$KNOX_ROOT/sandbox/play/pinned/java" && "\$JRE/bin/jar" cf "\$STAGE/mods/knox-ferric-redirect.jar" knox)
-elif [ -f "\$KNOX_ROOT/sandbox/play/mods/knox-ferric-redirect.jar" ]; then
-    cp -f "\$KNOX_ROOT/sandbox/play/mods/knox-ferric-redirect.jar" "\$STAGE/mods/knox-ferric-redirect.jar"
-else
-    JDK="\${KNOX_JDK:-\$JRE}"
+JDK="\${KNOX_JDK:-\$(command -v javac >/dev/null 2>&1 && dirname "\$(dirname "\$(command -v javac)")" || echo "\$JRE")}"
+if [ -x "\$JDK/bin/javac" ] && [ -d "\$KNOX_ROOT/crates/knox-ferric/java/knox/ferric" ]; then
     rm -rf "\$STAGE/classes" "\$STAGE/stubs" && mkdir -p "\$STAGE/classes" "\$STAGE/stubs"
     "\$JDK/bin/javac" --release 25 -nowarn -d "\$STAGE/stubs" "\$KNOX_ROOT/crates/knox-ferric/java/stubs/zombie/vehicleNetworkSound/server/Connection.java"
     "\$JDK/bin/javac" --release 25 -nowarn -cp "\$STAGE/stubs:\$JAVA_DIR/projectzomboid.jar" -d "\$STAGE/classes" "\$KNOX_ROOT"/crates/knox-ferric/java/knox/ferric/*.java
     "\$JDK/bin/jar" cf "\$STAGE/mods/knox-ferric-redirect.jar" -C "\$STAGE/classes" .
+elif [ -f "\$KNOX_ROOT/sandbox/play/mods/knox-ferric-redirect.jar" ]; then
+    cp -f "\$KNOX_ROOT/sandbox/play/mods/knox-ferric-redirect.jar" "\$STAGE/mods/knox-ferric-redirect.jar"
+else
+    echo "ERROR: javac 25 not found and no prebuilt knox-ferric-redirect.jar available (set KNOX_JDK)" >&2
+    exit 1
 fi
 {
     HASH_CMD "\$STAGE/mods/libknox_ferric.\$EXT"

@@ -231,7 +231,15 @@ struct NativeConfig {
     seconds: u64,
     chunk_bytes: usize,
     zombies_per_tick_cap: usize,
+    protocol_version: Option<String>,
     results_json: Option<PathBuf>,
+}
+
+fn is_supported_pz_version(ver: &str, pinned: Option<&str>) -> bool {
+    if let Some(p) = pinned {
+        return ver == p;
+    }
+    matches!(ver, "42.22.2" | "42.23.0")
 }
 
 fn parse_args() -> NativeConfig {
@@ -247,6 +255,7 @@ fn parse_args() -> NativeConfig {
         seconds: 0,
         chunk_bytes: 2048,
         zombies_per_tick_cap: 64,
+        protocol_version: None,
         results_json: None,
     };
     let mut i = 0;
@@ -313,6 +322,12 @@ fn parse_args() -> NativeConfig {
                     cfg.seconds = args[i].parse().unwrap_or(cfg.seconds);
                 }
             }
+            "--protocol-version" => {
+                i += 1;
+                if i < args.len() {
+                    cfg.protocol_version = Some(args[i].clone());
+                }
+            }
             "--results-json" => {
                 i += 1;
                 if i < args.len() {
@@ -350,6 +365,7 @@ struct SharedState {
     chunk_cache: ChunkCacheMap,
     chunk_bytes: usize,
     zombies_per_tick_cap: usize,
+    protocol_version: Option<String>,
     next_online_id: AtomicI32,
     next_sim_player: AtomicU32,
     next_item_id: AtomicI32,
@@ -362,6 +378,7 @@ impl SharedState {
             chunk_cache: RwLock::new(HashMap::with_capacity(4096)),
             chunk_bytes: cfg.chunk_bytes,
             zombies_per_tick_cap: cfg.zombies_per_tick_cap,
+            protocol_version: cfg.protocol_version.clone(),
             next_online_id: AtomicI32::new(0),
             next_sim_player: AtomicU32::new(1),
             next_item_id: AtomicI32::new(10_000),
@@ -537,7 +554,7 @@ impl NetShard {
                     return;
                 };
                 let _ = r.i32be();
-                let deny = if ver != "42.22.2" {
+                let deny = if !is_supported_pz_version(&ver, shared.protocol_version.as_deref()) {
                     Some("ClientVersionMismatch")
                 } else if pw.is_empty() {
                     Some("UserPasswordRequired")

@@ -50,20 +50,40 @@ public final class SoundRelevance {
     static volatile boolean verify = "1".equals(System.getenv("KNOX_FERRIC_SOUND_VERIFY"));
 
     private static final MethodHandle IS_RELEVANT;
+    private static final MethodHandle IS_RELEVANT_4223;
+    private static final MethodHandle STOCK_GET_RELEVANT;
     private static final Throwable LOOKUP_FAILED;
 
     static {
         MethodHandle h = null;
+        MethodHandle h4223 = null;
+        MethodHandle stockDelegate = null;
         Throwable failed = null;
         try {
             Class<?> c = Class.forName("zombie.vehicleNetworkSound.server.Connection");
-            h = MethodHandles.privateLookupIn(c, MethodHandles.lookup())
-                    .findVirtual(c, "isRelevant", MethodType.methodType(boolean.class, BaseVehicle.class))
-                    .asType(MethodType.methodType(boolean.class, Object.class, BaseVehicle.class));
+            MethodHandles.Lookup connLookup = MethodHandles.privateLookupIn(c, MethodHandles.lookup());
+            try {
+                // PZ 42.22.2: Connection.isRelevant(BaseVehicle)
+                h = connLookup
+                        .findVirtual(c, "isRelevant", MethodType.methodType(boolean.class, BaseVehicle.class))
+                        .asType(MethodType.methodType(boolean.class, Object.class, BaseVehicle.class));
+            } catch (NoSuchMethodException e) {
+                // PZ 42.23.0+: TIS added native activeVehicles and changed isRelevant(BaseVehicle, float).
+                // Bind Manager.getVehiclesRelevantToConnection directly so ferric redirects delegate cleanly.
+                h4223 = connLookup
+                        .findVirtual(c, "isRelevant", MethodType.methodType(boolean.class, BaseVehicle.class, float.class))
+                        .asType(MethodType.methodType(boolean.class, Object.class, BaseVehicle.class, float.class));
+                stockDelegate = MethodHandles.privateLookupIn(Manager.class, MethodHandles.lookup())
+                        .findVirtual(Manager.class, "getVehiclesRelevantToConnection",
+                                MethodType.methodType(void.class, c, Set.class))
+                        .asType(MethodType.methodType(void.class, Object.class, Object.class, Set.class));
+            }
         } catch (Throwable t) {
             failed = t;
         }
         IS_RELEVANT = h;
+        IS_RELEVANT_4223 = h4223;
+        STOCK_GET_RELEVANT = stockDelegate;
         LOOKUP_FAILED = failed;
     }
 
@@ -127,6 +147,19 @@ public final class SoundRelevance {
     /** Public {@code Object}-typed entrypoint for ZombieBuddy (avoids cross-package Connection access). */
     public static void relevantObject(Object m, Object c, Set<BaseVehicle> out) {
         if (IS_RELEVANT == null) {
+            if (STOCK_GET_RELEVANT != null && m != null) {
+                // PZ 42.23.0+: TIS ships native activeVehicles; delegate directly to stock without overhead.
+                calls++;
+                stockCalls++;
+                try {
+                    STOCK_GET_RELEVANT.invokeExact(m, c, out);
+                    return;
+                } catch (RuntimeException | Error e) {
+                    throw e;
+                } catch (Throwable t) {
+                    throw new IllegalStateException(t);
+                }
+            }
             // Cannot reach isRelevant: fail the way a missing method would, once per call, loudly.
             throw new IllegalStateException("knox SoundRelevance: no access to Connection.isRelevant", LOOKUP_FAILED);
         }
@@ -178,8 +211,13 @@ public final class SoundRelevance {
         }
     }
 
-    /** True when the private lookup worked (the check reads this). */
+    /** True when the private lookup worked on either 42.22.2 or 42.23.0+ (the check reads this). */
     public static boolean reachable() {
+        return IS_RELEVANT != null || (IS_RELEVANT_4223 != null && STOCK_GET_RELEVANT != null);
+    }
+
+    /** True only on builds (42.22.2) that still need Knox's sounding-vehicle filter (42.23.0+ has native activeVehicles). */
+    public static boolean needsFilter() {
         return IS_RELEVANT != null;
     }
 

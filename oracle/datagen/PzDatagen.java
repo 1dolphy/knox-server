@@ -141,8 +141,19 @@ public final class PzDatagen {
                 + "}\n";
     }
 
+    private static void initRandCompat() {
+        try {
+            // PZ 42.22.2 required explicit init(); PZ 42.23.0+ initializes RandStandard in <clinit>.
+            zombie.core.random.RandStandard.class.getMethod("init")
+                    .invoke(zombie.core.random.RandStandard.INSTANCE);
+        } catch (NoSuchMethodException ignored) {
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
-        zombie.core.random.RandStandard.INSTANCE.init();
+        initRandCompat();
         Path outDir = Path.of(args.length > 0 ? args[0] : "generated/42.22.2");
         writeFile(outDir.resolve("packet_types.json"), dumpPacketTypes());
         writeFile(outDir.resolve("network_variables.json"), dumpNetworkVariables());
