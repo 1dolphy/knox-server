@@ -76,8 +76,8 @@ impl Pool {
     pub fn apply(&mut self, core: &mut Core) -> Tally {
         let (n, workers) = (core.n, self.threads.len());
         let mut tally = Tally::default();
-        for k in 0..workers {
-            let out = self.shared.outs[k].lock().unwrap();
+        for (k, slot) in self.shared.outs.iter().enumerate().take(workers) {
+            let out = slot.lock().unwrap();
             let (from, to) = range(n, workers, k);
             debug_assert_eq!(out.0.len(), to - from);
             for (i, h) in (from..to).zip(out.0.iter()) {

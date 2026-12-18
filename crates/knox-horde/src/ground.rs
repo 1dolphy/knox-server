@@ -177,8 +177,8 @@ impl Ground {
         let mut seen = vec![false; n];
         let mut visited = vec![false; n];
         let mut piece: Vec<u32> = Vec::new();
-        for i in 0..n {
-            self.cells[i] = self.cells[i] & 7 | NO_DIR << 3;
+        for cell in self.cells.iter_mut().take(n) {
+            *cell = *cell & 7 | NO_DIR << 3;
         }
         for start in 0..n {
             if visited[start] || !roadlike(self.cells[start] & 7) {

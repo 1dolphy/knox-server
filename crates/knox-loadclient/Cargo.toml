@@ -16,3 +16,6 @@ path = "src/bin/knox-loadclient.rs"
 [[bin]]
 name = "knox-udp-recorder"
 path = "src/bin/knox-udp-recorder.rs"
+
+[lints]
+workspace = true

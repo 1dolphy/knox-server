@@ -784,8 +784,8 @@ impl Box3dWorld {
                 if let Some(pc) = prev {
                     // Nearest previous point in A's frame within 5 cm.
                     let mut best = (0.05f32 * 0.05, usize::MAX);
-                    for q in 0..pc.count as usize {
-                        let d2 = pc.points[q].local_a.sub(p.local_a).len_sq();
+                    for (q, prev_pt) in pc.points.iter().enumerate().take(pc.count as usize) {
+                        let d2 = prev_pt.local_a.sub(p.local_a).len_sq();
                         if d2 < best.0 {
                             best = (d2, q);
                         }

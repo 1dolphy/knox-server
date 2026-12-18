@@ -91,9 +91,9 @@ impl ConstraintGraphColorer {
         if let Some(ci) = placed.iter().position(|&c| c != 1) {
             return Err(format!("constraint {ci} is in {} bins", placed[ci]));
         }
-        for color in 0..MAX_PARALLEL_COLORS {
+        for (color, bin) in self.bins.iter().enumerate().take(MAX_PARALLEL_COLORS) {
             seen.fill(false);
-            for &ci in &self.bins[color] {
+            for &ci in bin {
                 let (a, b) = pairs[ci as usize];
                 for body in [a, b] {
                     if body != STATIC_BODY_SENTINEL && (body as usize) < body_count {

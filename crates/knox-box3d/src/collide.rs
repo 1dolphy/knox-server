@@ -285,8 +285,8 @@ fn face_contact(r: &Obb, inc: &Obb, k: usize, margin: f32, ref_is_b: bool) -> Ma
     // Incident face: the face of `inc` most anti-parallel to `n`.
     let mut im = 0;
     let mut best = -1.0f32;
-    for j in 0..3 {
-        let p = inc.axes[j].dot(n).abs();
+    for (j, axis) in inc.axes.iter().enumerate() {
+        let p = axis.dot(n).abs();
         if p > best {
             best = p;
             im = j;

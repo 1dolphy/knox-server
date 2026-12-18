@@ -284,8 +284,8 @@ pub(crate) fn load(world: Arc<World>, bytes: &[u8]) -> Result<Core, String> {
             world.net.route(&world.ground, c.dyn_pois[k].x, c.dyn_pois[k].y, &mut c.dyn_routes[k * rb..(k + 1) * rb], |_| false);
         }
     }
-    for k in 0..MAX_POIS {
-        c.poi_occ[k] = r.u32()?;
+    for occ in c.poi_occ.iter_mut().take(MAX_POIS) {
+        *occ = r.u32()?;
     }
     let orders = r.u32()? as usize;
     if orders > MAX_ORDERS {
