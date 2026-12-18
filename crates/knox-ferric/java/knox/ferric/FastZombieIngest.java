@@ -38,6 +38,10 @@ public final class FastZombieIngest {
     public static final int OUT_LEN = 10;
 
     static volatile boolean on = "1".equals(System.getenv("KNOX_FERRIC_FAST_ZOMBIE_INGEST"));
+
+    public static void setEnabled(boolean enabled) {
+        on = enabled;
+    }
     static volatile boolean verify = "1".equals(System.getenv("KNOX_FERRIC_FAST_ZOMBIE_INGEST_VERIFY"));
     /** Negative control for {@code FastZombieIngestCheck}: invert {@code IsRunning} bit. */
     public static volatile boolean corruptRunningBit = false;

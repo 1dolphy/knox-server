@@ -63,7 +63,11 @@ public final class Admission {
     /** A moved line is re-sent at most this often (1,000 waiting is 1,000 packets). */
     static final long PLACES_MOVED_MIN_MS = 1_000;
 
-    static boolean on = "1".equals(System.getenv("KNOX_FERRIC_ADMISSION"));
+    static volatile boolean on = "1".equals(System.getenv("KNOX_FERRIC_ADMISSION"));
+
+    public static void setEnabled(boolean enabled) {
+        on = enabled;
+    }
     static final int SLOTS = slotsFrom(System.getenv("KNOX_FERRIC_ADMISSION_SLOTS"));
     /** {@code KNOX_FERRIC_ADMISSION_MAX_SLOTS}: above SLOTS, the {@link Pacer} may raise the count up to it. */
     static final int MAX_SLOTS = Math.max(SLOTS, maxSlotsFrom(System.getenv("KNOX_FERRIC_ADMISSION_MAX_SLOTS")));

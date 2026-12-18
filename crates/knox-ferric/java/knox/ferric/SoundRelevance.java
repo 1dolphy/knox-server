@@ -121,7 +121,11 @@ public final class SoundRelevance {
 
     /** Replaces {@code getVehiclesRelevantToConnection(c, out)} in {@code Manager.updateConnection}. */
     public static void relevant(Manager m, Connection conn, Set<BaseVehicle> out) {
-        Object c = conn;
+        relevantObject(m, conn, out);
+    }
+
+    /** Public {@code Object}-typed entrypoint for ZombieBuddy (avoids cross-package Connection access). */
+    public static void relevantObject(Object m, Object c, Set<BaseVehicle> out) {
         if (IS_RELEVANT == null) {
             // Cannot reach isRelevant: fail the way a missing method would, once per call, loudly.
             throw new IllegalStateException("knox SoundRelevance: no access to Connection.isRelevant", LOOKUP_FAILED);

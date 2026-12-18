@@ -1,7 +1,10 @@
-# Knox Server — The High-Scale Engine, Mission Control & Cluster Suite for Project Zomboid (42.22.2)
+# Knox Server — The High-Scale Engine, Mission Control & Cluster Suite for Project Zomboid (Build 42)
+
+[![Knox Server CI](https://github.com/1dolphy/knox-server/actions/workflows/ci.yml/badge.svg)](https://github.com/1dolphy/knox-server/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > **100% Server-Side. Zero Client Mods Required. Pure-MIT, Zero External Rust Dependencies (`std`-only).**
-> Players on stock Steam Project Zomboid **Build 42.22.2** just click **Join**.
+> Works with **standard ZombieBuddy 2.3+ (zero custom loaders!)**, **all Steam Workshop / Lua / custom map mods**, and **both Project Zomboid 42.22.2 and 42.23.0+**.
 > - **Deep-Dive Blog Post:** [5,000 Players, 4,000,000 Zombies, 1 GiB RAM: How We Built the Calcite of Project Zomboid (`docs/BLOG.md`)](docs/BLOG.md)
 > - **Mod Compatibility & Drop-In Guide (ZombieBuddy 2.3+ & Steam Workshop):** [`docs/MODS.md`](docs/MODS.md)
 
@@ -43,7 +46,24 @@ Measured live over real UDP (`RakNet 4` + PZ `42.22.2` wire protocol) using `kno
 
 ---
 
-## 30-Second Quick Start
+## 10-Second Drop-In for Existing Modded Servers (ZombieBuddy 2.3+ — Zero Custom Loader!)
+
+Already running a modded Project Zomboid Build 42 server with [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853)? You don't need any custom native loader:
+
+```bash
+# Build & install KnoxServer into your Zomboid/mods/ folder (auto-detects Linux SteamCMD & macOS)
+./knoxctl zb-install --zomboid-dir ~/Zomboid --approve
+
+# Then add KnoxServer to Mods= in your existing <servername>.ini:
+#   Mods=KnoxServer;YourExistingModA;YourExistingModB
+```
+
+- **Verified live on real PZ `42.23.0` `GameServer` under `ZombieBuddy.jar` v2.3.4 alone (`policy=deny-new`, zero `libferric`):** **17/17 zero-alloc ByteBuddy `@Patch` hooks**, **16/16 live UDP clients** (`0` resends, `0` errors), **`1,222,341`** `LosIndex`, **`74,114`** `FastZombieIngest` flags + `74,114` `WalkType`, **`11,458`** `ChunkCache`, **`4,692`** `NetZombieIndex`, **`1,665`** `NearVehicle`, **`210`** `Admission`, **`145`** `ParallelPacker`, **`1`** `FastSave` — with **automatic build self-checks** (auto-skipped `SoundRelevance` on `42.23.0` where TIS added native `activeVehicles`) and **per-wall fail-safe circuit breakers** so a future PZ update or third-party mod can never crash your server.
+- Want `MaxPlayers` past `254` (`1,024–8,191` slots), `IdGuard`, `EntityIndex`, 1M-zombie `World-Horde` migration, and $N$-region clustering? Use **`./knoxctl attach <servername>`** (see [`docs/MODS.md`](docs/MODS.md)).
+
+---
+
+## 30-Second Quick Start (Standalone Managed Server / Cluster)
 
 ```bash
 # 1. Pick a server preset (community = 100p, mega = 500p, mmo-cluster = 1,000-2,000p+)

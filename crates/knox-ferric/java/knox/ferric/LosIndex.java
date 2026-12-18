@@ -42,6 +42,10 @@ public final class LosIndex {
     static final int PD = 96;
 
     static volatile boolean on = "1".equals(System.getenv("KNOX_FERRIC_LOS_INDEX"));
+
+    public static void setEnabled(boolean enabled) {
+        on = enabled;
+    }
     static volatile boolean verify = "1".equals(System.getenv("KNOX_FERRIC_LOS_INDEX_VERIFY"));
     /** The check's negative control: trust a remembered position without looking. */
     public static boolean trustStale = false;

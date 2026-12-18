@@ -40,6 +40,10 @@ public final class ChunkCache {
     static final int MIN_BUF_CAP = 16_384;
 
     static volatile boolean on = "1".equals(System.getenv("KNOX_FERRIC_CHUNK_CACHE"));
+
+    public static void setEnabled(boolean enabled) {
+        on = enabled;
+    }
     static volatile boolean verify = "1".equals(System.getenv("KNOX_FERRIC_CHUNK_CACHE_VERIFY"));
     /** Negative control for ChunkCacheCheck: flip 1 byte on a cache hit. */
     public static boolean corruptHit = false;

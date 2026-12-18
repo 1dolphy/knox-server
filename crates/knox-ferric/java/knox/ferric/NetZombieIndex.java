@@ -32,6 +32,10 @@ public final class NetZombieIndex {
     static final int LISTS = 4;
 
     static volatile boolean on = "1".equals(System.getenv("KNOX_FERRIC_NET_ZOMBIE_INDEX"));
+
+    public static void setEnabled(boolean enabled) {
+        on = enabled;
+    }
     static volatile boolean verify = "1".equals(System.getenv("KNOX_FERRIC_NET_ZOMBIE_VERIFY"));
 
     private static final Object[] LIST = new Object[LISTS];

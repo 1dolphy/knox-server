@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# knoxctl — Unified operator CLI for Knox Server (Project Zomboid 42.22.2).
+# knoxctl — Unified operator CLI for Knox Server (Project Zomboid Build 42).
 #
 # Commands:
-#   ./knoxctl init [community|mega|mmo-cluster]  Create a knox.toml preset config
-#   ./knoxctl doctor                              Verify PZ 42.22.2, ferric hashes, binaries, & isolation
+#   ./knoxctl zb-build                            Build standalone ZombieBuddy 2.3+ mod (ZERO custom loader!)
+#   ./knoxctl zb-install [--zomboid-dir DIR]      Install KnoxServer mod into Zomboid/mods/ (+ optional --approve)
+#   ./knoxctl zb-verify                           Verify KnoxServer live under real ZombieBuddy 2.3+
+#   ./knoxctl attach <servername> [OPTIONS]       Generate cross-platform drop-in launcher for existing modded server
+#   ./knoxctl native [ARGS...]                    Build & launch zero-JVM native Rust server (knox-native)
+#   ./knoxctl init [community|mega|mmo-cluster]   Create a knox.toml preset config
+#   ./knoxctl doctor                              Verify PZ jar, ZombieBuddy, Rust binaries, backups, & isolation
 #   ./knoxctl up [--detach]                       Start server/cluster + live Mission Control Web Dashboard
 #   ./knoxctl down                                Gracefully save & stop server/cluster + dashboard
 #   ./knoxctl restart [--countdown 30]            In-game countdown + hot backup + clean restart
 #   ./knoxctl status                              Show live TPS, players, dashboard URL, & node health
 #   ./knoxctl console <cmd> [node]                Send a command to the live server console
 #   ./knoxctl backup [create|list|verify|restore] Online SQLite-safe hot backups & verified rollback
-#   ./knoxctl attach <servername> [--out FILE]    Generate a drop-in wrapper for your existing PZ 42.22.2 server
 #   ./knoxctl bench                               Run the 2,000-player / 100k-active / 4M-horde benchmark
 
 set -euo pipefail
@@ -18,11 +22,50 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
 
 CFG_FILE="${KNOX_CONFIG:-$ROOT/knox.toml}"
-GAME="${KNOX_GAME_CONTENTS:-$HOME/Library/Application Support/Steam/steamapps/common/ProjectZomboid/Project Zomboid.app/Contents}"
-FERRIC_AGENT="${KNOX_FERRIC_AGENT:-$HOME/knox-acoustics-rebuild/ferric/target/release/libferric.dylib}"
+
+detect_game_dir() {
+    for d in \
+        "${KNOX_GAME_CONTENTS:-}" \
+        "$HOME/Library/Application Support/Steam/steamapps/common/ProjectZomboid/Project Zomboid.app/Contents" \
+        "/opt/pzserver" \
+        "$HOME/pzserver" \
+        "$HOME/Steam/steamapps/common/Project Zomboid Dedicated Server" \
+        "$HOME/.steam/steam/steamapps/common/Project Zomboid Dedicated Server" \
+        "$HOME/.local/share/Steam/steamapps/common/ProjectZomboid/projectzomboid"; do
+        if [ -n "$d" ] && { [ -f "$d/Java/projectzomboid.jar" ] || [ -f "$d/java/projectzomboid.jar" ]; }; then
+            printf '%s' "$d"; return 0
+        fi
+    done
+    printf '%s' "${KNOX_GAME_CONTENTS:-$HOME/Library/Application Support/Steam/steamapps/common/ProjectZomboid/Project Zomboid.app/Contents}"
+}
+
+detect_zb_jar() {
+    for cand in \
+        "${KNOX_ZB:-}" \
+        "$GAME/Java/ZombieBuddy.jar" \
+        "$GAME/java/ZombieBuddy.jar" \
+        "$HOME/Library/Application Support/Steam/steamapps/workshop/content/108600/3619862853/mods/ZombieBuddy/libs/ZombieBuddy.jar" \
+        "$HOME/.local/share/Steam/steamapps/workshop/content/108600/3619862853/mods/ZombieBuddy/libs/ZombieBuddy.jar" \
+        "$HOME/.steam/steam/steamapps/workshop/content/108600/3619862853/mods/ZombieBuddy/libs/ZombieBuddy.jar"; do
+        if [ -n "$cand" ] && [ -f "$cand" ]; then printf '%s' "$cand"; return 0; fi
+    done
+    printf ''
+}
+
+hash_file() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+    else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+
+GAME="$(detect_game_dir)"
+ZBJ="$(detect_zb_jar)"
+FERRIC_EXT="dylib"; [ "$(uname -s)" = "Darwin" ] || FERRIC_EXT="so"
+FERRIC_AGENT="${KNOX_FERRIC_AGENT:-$ROOT/sandbox/pinned-agent-abi4/libferric.$FERRIC_EXT}"
+[ -f "$FERRIC_AGENT" ] || FERRIC_AGENT="$HOME/knox-acoustics-rebuild/ferric/target/release/libferric.$FERRIC_EXT"
 PANEL_BIN="$ROOT/target/release/knox-panel"
 DOOR_BIN="$ROOT/target/release/knox-frontdoor"
 BENCH_BIN="$ROOT/target/release/knox-bench"
+NATIVE_BIN="$ROOT/target/release/knox-native"
 BACKUP_PY="$ROOT/tools/knox_backup.py"
 LOCK_DIR="$HOME/knox-acoustics-rebuild/verify/sandbox/.server-lock"
 
@@ -200,36 +243,39 @@ TOML
 cmd_doctor() {
     load_cfg
     local bad=0
-    echo "=== Knox Server Pre-Flight Doctor ==="
-    if [ -f "$GAME/Java/projectzomboid.jar" ]; then
-        ok "PZ 42.22.2 jar found ($GAME/Java/projectzomboid.jar)"
+    echo "=== Knox Server Pre-Flight Doctor ($(uname -s)) ==="
+    if [ -f "$GAME/Java/projectzomboid.jar" ] || [ -f "$GAME/java/projectzomboid.jar" ]; then
+        ok "Project Zomboid jar found under $GAME"
     else
-        warn "PZ 42.22.2 jar NOT found at $GAME/Java/projectzomboid.jar"; bad=1
+        warn "Project Zomboid jar not found under $GAME (set KNOX_GAME_CONTENTS)"
     fi
-    if [ -x "$GAME/PlugIns/jre-aarch64/Contents/Home/bin/java" ]; then
-        ok "Bundled PZ JRE executable"
+    if [ -n "$ZBJ" ] && [ -f "$ZBJ" ]; then
+        ok "ZombieBuddy.jar ready ($ZBJ) -> run './knoxctl zb-install' for zero-custom-loader install"
     else
-        warn "Bundled PZ JRE missing"; bad=1
+        warn "ZombieBuddy.jar not found (install Workshop 3619862853 or set KNOX_ZB for ZombieBuddy mode)"
+    fi
+    if [ -f "$ROOT/dist/zb/KnoxServer/42/media/java/KnoxServer.jar" ]; then
+        ok "KnoxServer.jar ZombieBuddy bundle built ($(hash_file "$ROOT/dist/zb/KnoxServer/42/media/java/KnoxServer.jar" | cut -c1-16))"
+    else
+        warn "KnoxServer.jar not built yet (run: ./knoxctl zb-build)"
     fi
     if [ -f "$FERRIC_AGENT" ]; then
-        ok "ferric JVM agent ready ($(shasum -a 256 "$FERRIC_AGENT" | awk '{print substr($1,1,16)}'))"
-    else
-        warn "ferric agent missing at $FERRIC_AGENT"; bad=1
+        ok "Optional ferric JVMTI agent ready ($(hash_file "$FERRIC_AGENT" | cut -c1-16))"
     fi
-    if [ -f "$ROOT/sandbox/play/pinned/libknox_ferric.dylib" ]; then
-        ok "Pinned libknox_ferric.dylib ready ($(shasum -a 256 "$ROOT/sandbox/play/pinned/libknox_ferric.dylib" | awk '{print substr($1,1,16)}'))"
+    if [ -x "$NATIVE_BIN" ]; then
+        ok "knox-native zero-JVM server binary ready"
     else
-        warn "Pinned libknox_ferric.dylib missing"; bad=1
+        warn "knox-native not built yet (run: cargo build --release -p knox-native)"
     fi
     if [ -x "$PANEL_BIN" ]; then
         ok "knox-panel Mission Control binary ready"
     else
-        warn "knox-panel not built yet (run: cargo build --release --offline -p knox-cli --bin knox-panel)"; bad=1
+        warn "knox-panel not built yet (run: cargo build --release -p knox-cli --bin knox-panel)"
     fi
     if [ -x "$DOOR_BIN" ]; then
         ok "knox-frontdoor multi-region gateway ready"
     else
-        warn "knox-frontdoor not built yet (run: cargo build --release --offline -p knox-frontdoor --features terminate)"
+        warn "knox-frontdoor not built yet (run: cargo build --release -p knox-frontdoor --features terminate)"
     fi
     if python3 -I "$BACKUP_PY" self-test >/dev/null 2>&1; then
         ok "SQLite Online Backup API + SHA-256 verification passed"
@@ -243,13 +289,15 @@ cmd_doctor() {
     else
         warn "Low disk space: ${free_gb} GB free"; bad=1
     fi
-    if [ -d "$LOCK_DIR" ]; then
-        warn "Shared server lock is currently held ($(cat "$LOCK_DIR/purpose" 2>/dev/null || echo busy))"
-    else
-        ok "Shared server lock is free"
+    if [ -d "$(dirname "$LOCK_DIR")" ]; then
+        if [ -d "$LOCK_DIR" ]; then
+            warn "Shared server lock is currently held ($(cat "$LOCK_DIR/purpose" 2>/dev/null || echo busy))"
+        else
+            ok "Shared server lock is free"
+        fi
     fi
-    ok "Sandbox isolation: ~/Zomboid is never modified (mode=$MODE, config=$(basename "$CFG_FILE"))"
-    [ "$bad" -eq 0 ] && echo "DOCTOR: ALL CHECKS PASSED — ready for './knoxctl up'!" || exit 1
+    ok "Sandbox isolation: ~/Zomboid is never modified unless you explicitly run zb-install or attach"
+    [ "$bad" -eq 0 ] && echo "DOCTOR: READY!" || exit 1
 }
 
 start_panel() {
@@ -702,6 +750,71 @@ SH
     echo "  • Test safely without booting: $out --dry-run"
 }
 
+cmd_zb_build() {
+    "$ROOT/tools/build-zb.sh"
+}
+
+cmd_zb_verify() {
+    "$ROOT/tools/verify-zb.sh"
+}
+
+cmd_zb_install() {
+    local zdir="$HOME/Zomboid"
+    local approve=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --zomboid-dir|--cachedir) zdir="$2"; shift 2 ;;
+            --approve) approve=1; shift ;;
+            *) fail "unknown zb-install option: $1 (use: --zomboid-dir DIR [--approve])" ;;
+        esac
+    done
+    "$ROOT/tools/build-zb.sh"
+    local dest="$zdir/mods/KnoxServer"
+    mkdir -p "$zdir/mods"
+    rm -rf "$dest"
+    cp -R "$ROOT/dist/zb/KnoxServer" "$dest"
+    local jar="$dest/42/media/java/KnoxServer.jar"
+    local sha
+    sha=$(hash_file "$jar")
+    echo "knoxctl: installed KnoxServer ZombieBuddy 2.3+ mod -> $dest"
+    echo "  SHA-256 : $sha"
+    if [ "$approve" = "1" ]; then
+        local zbconf
+        zbconf="$(dirname "$zdir")/.zombie_buddy/mod_approvals.json"
+        mkdir -p "$(dirname "$zbconf")"
+        python3 -I - "$zbconf" "$sha" <<'PY'
+import json, os, sys
+path, sha = sys.argv[1], sys.argv[2]
+data = {"formatVersion": 2, "mods": []}
+if os.path.exists(path):
+    try:
+        data = json.loads(open(path).read())
+    except Exception:
+        pass
+mods = [m for m in data.get("mods", []) if m.get("id") != "KnoxServer"]
+mods.append({"id": "KnoxServer", "jar_hash": sha, "decision": True})
+data["formatVersion"] = 2
+data["mods"] = mods
+with open(path, "w") as f:
+    json.dump(data, f, indent=2)
+    f.write("\n")
+PY
+        echo "  Approved KnoxServer SHA-256 in $zbconf"
+    fi
+    echo ""
+    echo "Next steps (ZERO custom loader required):"
+    echo "  1. Add 'KnoxServer' to Mods= in your <servername>.ini (e.g. Mods=KnoxServer;YourOtherMods)"
+    echo "  2. Launch your PZ Build 42 server with standard -javaagent:ZombieBuddy.jar"
+}
+
+cmd_native() {
+    if [ ! -x "$NATIVE_BIN" ]; then
+        echo "knoxctl: building knox-native (release) ..."
+        cargo build --release -p knox-native
+    fi
+    exec "$NATIVE_BIN" "$@"
+}
+
 cmd_bench() {
     if [ ! -x "$BENCH_BIN" ] || [ ! -f "$ROOT/target/world.bin" ]; then
         echo "knoxctl: running full ./check.sh build + bake + benchmark ..."
@@ -712,18 +825,22 @@ cmd_bench() {
 }
 
 case "${1:-help}" in
-    init)    shift; cmd_init "$@" ;;
-    doctor)  cmd_doctor ;;
-    up)      shift; cmd_up "$@" ;;
-    down)    cmd_down ;;
-    restart) shift; cmd_restart "$@" ;;
-    status)  cmd_status ;;
-    console) shift; cmd_console "$@" ;;
-    backup)  shift; cmd_backup "$@" ;;
-    attach)  shift; cmd_attach "$@" ;;
-    bench)   cmd_bench ;;
+    zb-build)   cmd_zb_build ;;
+    zb-install) shift; cmd_zb_install "$@" ;;
+    zb-verify)  cmd_zb_verify ;;
+    native)     shift; cmd_native "$@" ;;
+    init)       shift; cmd_init "$@" ;;
+    doctor)     cmd_doctor ;;
+    up)         shift; cmd_up "$@" ;;
+    down)       cmd_down ;;
+    restart)    shift; cmd_restart "$@" ;;
+    status)     cmd_status ;;
+    console)    shift; cmd_console "$@" ;;
+    backup)     shift; cmd_backup "$@" ;;
+    attach)     shift; cmd_attach "$@" ;;
+    bench)      cmd_bench ;;
     help|-h|--help)
-        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+        sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
     *)
         fail "unknown command '$1' (run './knoxctl help')" ;;
 esac

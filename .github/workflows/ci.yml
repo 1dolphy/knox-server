@@ -1,0 +1,125 @@
+name: Knox Server CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Build, Audit, Oracle Rig, Lockstep & Live Native UDP (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable + clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Unsafe boundary audit (#![forbid(unsafe_code)])
+        run: |
+          for safe_root in \
+            crates/knox-world/src/lib.rs \
+            crates/knox-horde/src/lib.rs \
+            crates/knox-box3d/src/lib.rs \
+            crates/knox-sim/src/lib.rs \
+            crates/knox-net/src/lib.rs \
+            crates/knox-save/src/lib.rs \
+            crates/knox-region/src/lib.rs \
+            crates/knox-rig/src/lib.rs \
+            crates/knox-native/src/main.rs \
+            crates/knox-cli/src/bin/knox-panel.rs; do
+            grep -q '^#!\[forbid(unsafe_code)\]' "$safe_root" || { echo "Missing forbid(unsafe_code) in $safe_root"; exit 1; }
+          done
+          HITS=$(grep -rnw --include='*.rs' 'unsafe' crates/ \
+            | grep -v '^crates/knox-ffi/' \
+            | grep -v '^crates/knox-ferric/' \
+            | grep -v '^crates/knox-client/' \
+            | grep -v '^crates/knox-frontdoor/src/priority\.rs:' \
+            | grep -v '^crates/knox-frontdoor/src/terminate/watch\.rs:' \
+            | grep -v '^crates/knox-frontdoor/src/terminate/stamp\.rs:' \
+            | grep -v '^crates/knox-frontdoor/src/lib\.rs:[0-9]*://' \
+            | grep -v '^crates/knox-frontdoor/src/terminate/engine\.rs:[0-9]*:[[:space:]]*//' \
+            | grep -v '^crates/knox-cli/src/bin/knox-bench.rs:' \
+            | grep -v '^crates/knox-box3d/tests/no_alloc.rs:' \
+            | grep -v '^crates/knox-loadclient/src/alloc\.rs:' \
+            | grep -v '^crates/knox-loadclient/src/sys\.rs:' \
+            | grep -v 'forbid(unsafe_code)' || true)
+          [ -z "$HITS" ] || { echo "UNSAFE AUDIT FAILED: $HITS"; exit 1; }
+          echo "unsafe_audit: clean!"
+
+      - name: Clippy (-D warnings, all targets)
+        run: RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Release build (workspace + clean-room loadclient)
+        run: |
+          RUSTFLAGS="-D warnings" cargo build --release --workspace --bins
+          cargo build --release --manifest-path crates/knox-loadclient/Cargo.toml
+
+      - name: Workspace unit, law, & lockstep tests
+        run: cargo test --release --workspace
+
+      - name: Oracle Rig (11/11 = 100.0% bit-exact + negative control) & Jar Datagen SHA256SUMS
+        run: |
+          (cd generated/42.22.2 && (sha256sum -c SHA256SUMS || shasum -a 256 -c SHA256SUMS))
+          ./target/release/knox-rig score --strict --expected expected/42.22.2/hashes.json
+          ./target/release/knox-rig self-test
+
+      - name: Determinism (1T == 8T bit-identical) & 64-Region Lockstep
+        run: |
+          ./target/release/knox-bench --mode determinism --players 128 --active 2048 --hordes 50000 --ticks 40
+          ./target/release/knox-regions-bench --regions 32 --ticks 40 --threads 1,4
+
+      - name: Live Zero-JVM Native PZ 42.22.2 UDP Soak (64 real clients)
+        run: |
+          ./target/release/knox-native \
+            --bind 127.0.0.1:27461 \
+            --shards 2 \
+            --world synthetic \
+            --hz 10 \
+            --threads 4 \
+            --horde 100000 \
+            --max-clients 128 \
+            --seconds 18 \
+            > /tmp/ci-native.log 2>&1 &
+          SRV_PID=$!
+          trap 'kill $SRV_PID 2>/dev/null || true' EXIT
+          sleep 2
+          LC="./crates/knox-loadclient/target/release/knox-loadclient"
+          [ -x "$LC" ] || LC="./target/release/knox-loadclient"
+          "$LC" run \
+            --server 127.0.0.1:27461,127.0.0.1:27462 \
+            --clients 64 \
+            --layout town \
+            --join-ms 25 \
+            --seconds 10 \
+            --threads 4 \
+            --name-prefix ci \
+            > /tmp/ci-clients.log 2>&1
+          wait $SRV_PID || true
+          trap - EXIT
+          cat /tmp/ci-native.log
+          grep -E "KNOX LOADCLIENT \| (done|link|acks)" /tmp/ci-clients.log
+          grep -q 'reached_world=64' /tmp/ci-clients.log
+          grep -q 'errors=0' /tmp/ci-native.log
+
+      - name: SQLite Online Hot Backup self-test & knoxctl attach dry-run
+        run: |
+          python3 -I tools/knox_backup.py self-test
+          TMP_Z=$(mktemp -d)
+          mkdir -p "$TMP_Z/Server"
+          printf 'Mods=KnoxServer;TestMod\nWorkshopItems=3619862853\nMap=Muldraugh, KY\nMaxPlayers=100\n' > "$TMP_Z/Server/citest.ini"
+          ./knoxctl attach citest --zomboid-dir "$TMP_Z" --out /tmp/ci-attach.sh
+          /tmp/ci-attach.sh --dry-run
+          rm -rf "$TMP_Z" /tmp/ci-attach.sh

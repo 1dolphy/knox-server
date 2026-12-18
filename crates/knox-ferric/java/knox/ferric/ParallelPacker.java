@@ -79,6 +79,10 @@ public final class ParallelPacker {
     static final int MAX_ZOMBIE_PACKET_BYTES = 256;
 
     static volatile boolean on = "1".equals(System.getenv("KNOX_FERRIC_PARALLEL_PACKER"));
+
+    public static void setEnabled(boolean enabled) {
+        on = enabled;
+    }
     static volatile boolean verify = "1".equals(System.getenv("KNOX_FERRIC_PARALLEL_PACKER_VERIFY"));
     static volatile int configuredThreads = parseThreads(System.getenv("KNOX_FERRIC_PARALLEL_PACKER_THREADS"));
     static volatile int parallelMinConns = parseMinConns(System.getenv("KNOX_FERRIC_PARALLEL_PACKER_MIN"));
