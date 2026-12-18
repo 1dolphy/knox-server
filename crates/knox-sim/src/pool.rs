@@ -105,8 +105,8 @@ impl WorkerPool {
     pub fn apply_active(&self, core: &mut SimCore) {
         let workers = self.threads.len();
         let n = core.active.n;
-        for k in 0..workers {
-            let guard = self.shared.outs[k].lock().unwrap();
+        for (k, slot) in self.shared.outs.iter().enumerate().take(workers) {
+            let guard = slot.lock().unwrap();
             let (from, to) = slice_bounds(n, workers, k);
             debug_assert_eq!(guard.len(), to - from);
             for (idx, out) in (from..to).zip(guard.iter()) {

@@ -50,8 +50,8 @@ fn box3d_stacking_graph_coloring_and_island_sleeping_with_negative_control() {
         world.pos[4].z
     );
     assert!((world.pos[4].z - 4.5).abs() < 0.03, "settled 2 cm deep at most: {}", world.pos[4].z);
-    for k in 0..5 {
-        let drift = Vec3::new(world.pos[k].x - 10.0, world.pos[k].y - 10.0, 0.0).len();
+    for (k, pos) in world.pos.iter().enumerate().take(5) {
+        let drift = Vec3::new(pos.x - 10.0, pos.y - 10.0, 0.0).len();
         assert!(drift < 0.02, "crate {k} slid {drift} m sideways");
     }
     assert!(last.sleeping_bodies > 0 || world.lin_vel[4].len() < 0.15);
