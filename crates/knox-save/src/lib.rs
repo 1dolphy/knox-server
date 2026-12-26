@@ -467,6 +467,7 @@ pub fn decode_snapshot(
 struct SaverState {
     /// (core part, horde section, path) waiting for the disk thread.
     pending: Option<(Vec<u8>, Vec<u8>, PathBuf)>,
+    /// Absent while a save is queued or being written. The worker takes pending before I/O.
     recycled: Option<(Vec<u8>, Vec<u8>)>,
     completed_saves: u64,
     last_error: Option<String>,
@@ -530,7 +531,7 @@ impl ZeroStallSaver {
     /// rest at the end of that tick (about 1 ms at 100k active zombies) and hands both halves to
     /// the disk thread. Returns `false` if a save is already in progress.
     pub fn trigger_save(&mut self, sim: &mut KnoxSim, target_path: &Path) -> bool {
-        if self.phase != SavePhase::Idle || self.shared.0.lock().unwrap().pending.is_some() {
+        if self.phase != SavePhase::Idle || self.shared.0.lock().unwrap().recycled.is_none() {
             return false;
         }
         sim.horde.request_snapshot();
@@ -603,7 +604,7 @@ impl ZeroStallSaver {
             }
         }
         let mut guard = self.shared.0.lock().unwrap();
-        while guard.pending.is_some() {
+        while guard.recycled.is_none() {
             guard = self.shared.1.wait(guard).unwrap();
         }
         if let Some(err) = &guard.last_error {
