@@ -165,7 +165,7 @@ pub unsafe fn read_stats(env: Env) {
 
 /// Game milliseconds per real second, or None when either clock is missing.
 pub fn clock_rate(game_ms: i32, real_ms: f64) -> Option<f64> {
-    (game_ms >= 0 && real_ms > 0.0).then(|| game_ms as f64 / real_ms * 1000.0)
+    (game_ms >= 0 && real_ms > 0.0).then_some(game_ms as f64 / real_ms * 1000.0)
 }
 
 pub fn report() -> String {
